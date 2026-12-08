@@ -50,14 +50,18 @@ const sameMetrics = (a: CrumbMetrics | null, b: CrumbMetrics) =>
   a.ancestors.length === b.ancestors.length &&
   a.ancestors.every((width, i) => width === b.ancestors[i]);
 
+/** Narrowest the current folder's name is allowed to get before "My Drive" collapses too. */
+const MIN_CURRENT_WIDTH = 140;
+
 /**
  * How many of the oldest ancestors collapse into the overflow menu: the fewest
  * that lets the rest of the path show at natural width. If even with every
- * ancestor collapsed the current folder does not fit, all collapse and the
- * current folder's name truncates.
+ * ancestor collapsed the current folder does not fit, the current folder's
+ * name truncates; and only when that would leave it a sliver (under
+ * MIN_CURRENT_WIDTH) does the root collapse into the menu as well.
  */
 const countHidden = (metrics: CrumbMetrics | null, total: number) => {
-  if (!metrics || total === 0) return 0;
+  if (!metrics || total === 0) return { hidden: 0, hideRoot: false };
   const room = metrics.available - 2; // sub-pixel and focus-ring slack
   for (let hidden = 0; hidden < total; hidden++) {
     const shown = metrics.ancestors
@@ -68,9 +72,13 @@ const countHidden = (metrics: CrumbMetrics | null, total: number) => {
       (hidden > 0 ? metrics.overflow : 0) +
       shown +
       metrics.current;
-    if (need <= room) return hidden;
+    if (need <= room) return { hidden, hideRoot: false };
   }
-  return total;
+  const currentRoom = room - metrics.root - metrics.overflow;
+  return {
+    hidden: total,
+    hideRoot: currentRoom < Math.min(metrics.current, MIN_CURRENT_WIDTH),
+  };
 };
 
 const CrumbButton = ({ crumb, trash }: { crumb: Crumb; trash: boolean }) => {
@@ -160,8 +168,14 @@ const CrumbTrail = ({
     return () => observer.disconnect();
   }, [measure, ancestors.length]);
 
-  const hiddenCount = countHidden(metrics, ancestors.length);
-  const hidden = ancestors.slice(0, hiddenCount);
+  const { hidden: hiddenCount, hideRoot } = countHidden(
+    metrics,
+    ancestors.length,
+  );
+  const hidden: Crumb[] = [
+    ...(hideRoot ? [root] : []),
+    ...ancestors.slice(0, hiddenCount),
+  ];
   const visible = ancestors.slice(hiddenCount);
   const parentTo = ancestors.length ? ancestors[ancestors.length - 1].to : root.to;
 
@@ -184,10 +198,12 @@ const CrumbTrail = ({
         onClick={() => navigate(parentTo)}
       />
       <ol className="browser-crumbs__list" ref={listRef}>
-        <li className="browser-crumbs__ancestor">
-          <CrumbButton crumb={root} trash={isTrash} />
-          <Separator />
-        </li>
+        {!hideRoot && (
+          <li className="browser-crumbs__ancestor">
+            <CrumbButton crumb={root} trash={isTrash} />
+            <Separator />
+          </li>
+        )}
         {hidden.length > 0 && (
           <li className="browser-crumbs__ancestor">
             <button
@@ -205,7 +221,13 @@ const CrumbTrail = ({
               {hidden.map((crumb) => (
                 <MenuItem
                   key={crumb.id}
-                  icon={<Icon name="folder" filled size={20} />}
+                  icon={
+                    crumb === root ? (
+                      <Icon name="my-drive" size={20} />
+                    ) : (
+                      <Icon name="folder" filled size={20} />
+                    )
+                  }
                   onSelect={() => navigate(crumb.to)}
                 >
                   {crumb.name ?? "…"}
