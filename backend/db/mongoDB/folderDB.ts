@@ -3,6 +3,16 @@ import { ObjectId } from "mongodb";
 import { FolderListQueryType } from "../../types/folder-types";
 import { createFolderQuery } from "../../utils/createQuery";
 import sortBySwitch from "../../utils/sortBySwitchFolder";
+import escapeRegExp from "../../utils/escapeRegExp";
+
+/**
+ * Folder ids in parentList are stored as strings, but documents written by
+ * older versions may hold ObjectIds; match both.
+ */
+const idVariants = (folderID: string) =>
+  ObjectId.isValid(folderID)
+    ? [folderID, new ObjectId(folderID)]
+    : [folderID];
 
 class DbUtil {
   constructor() {}
@@ -77,7 +87,7 @@ class DbUtil {
     }
 
     if (search && search !== "") {
-      query.name = new RegExp(search, "i");
+      query.name = new RegExp(escapeRegExp(search), "i");
     }
 
     query.trashed = null;
@@ -87,25 +97,42 @@ class DbUtil {
     return result;
   };
 
-  getFolderListByIncludedParent = async (userID: string, parent: string) => {
+  /** Every folder below folderID, at any depth and in any trash state. */
+  getDescendantFolders = async (userID: string, folderID: string) => {
     const folderList = await Folder.find({
       owner: userID,
-      parentList: {
-        $in: parent,
-      },
-      trashed: null,
+      parentList: { $in: idVariants(folderID) },
     });
 
     return folderList;
   };
 
-  findAllFoldersByParent = async (parentID: string, userID: string) => {
+  /** Every folder below any of folderIDs, at any depth. */
+  getDescendantFoldersOfMany = async (userID: string, folderIDs: string[]) => {
+    if (!folderIDs.length) return [];
     const folderList = await Folder.find({
-      parentList: parentID,
       owner: userID,
+      parentList: { $in: folderIDs.flatMap(idVariants) },
     });
 
     return folderList;
+  };
+
+  getTrashedFolders = async (userID: string) => {
+    const folderList = await Folder.find({ owner: userID, trashed: true });
+    return folderList;
+  };
+
+  /** True when any of the given folders is in the trash. */
+  anyTrashed = async (userID: string, folderIDs: string[]) => {
+    const ids = folderIDs.filter((id) => ObjectId.isValid(id) && id !== "/");
+    if (!ids.length) return false;
+    const count = await Folder.countDocuments({
+      owner: userID,
+      _id: { $in: ids.map((id) => new ObjectId(id)) },
+      trashed: true,
+    });
+    return count > 0;
   };
 
   // UPDATE
@@ -146,64 +173,77 @@ class DbUtil {
     return folder;
   };
 
-  trashFoldersByParent = async (parentList: string[], userID: string) => {
-    const result = await Folder.updateMany(
+  /**
+   * Moves the folder to the trash as a top-level trash item and every
+   * folder below it that is not already in the trash along with it.
+   */
+  trashFolderTree = async (folderID: string, userID: string, date: Date) => {
+    await Folder.updateOne(
+      { _id: new ObjectId(folderID), owner: userID },
+      { $set: { trashed: true, trashedAt: date }, $unset: { trashedWith: "" } }
+    );
+    await Folder.updateMany(
       {
         owner: userID,
-        parentList: { $all: parentList },
+        parentList: { $in: idVariants(folderID) },
+        trashed: { $ne: true },
       },
-      {
-        $set: {
-          trashed: true,
-        },
-      }
+      { $set: { trashed: true, trashedAt: date, trashedWith: folderID } }
     );
-    return result;
   };
 
+  /** Takes one folder out of the trash. */
   restoreFolder = async (folderID: string, userID: string) => {
-    const folder = await Folder.findOne({
-      _id: new ObjectId(folderID),
-      owner: userID,
-    });
-
-    if (!folder) return null;
-
-    folder.trashed = null;
-
-    await folder.save();
-
-    return folder;
-  };
-
-  restoreFoldersByParent = async (parentList: string[], userID: string) => {
-    const result = await Folder.updateMany(
-      {
-        owner: userID,
-        parentList: { $all: parentList },
-      },
-      {
-        $set: {
-          trashed: null,
-        },
-      }
+    await Folder.updateOne(
+      { _id: new ObjectId(folderID), owner: userID },
+      { $set: { trashed: null }, $unset: { trashedAt: "", trashedWith: "" } }
     );
-    return result;
   };
 
-  trashFolder = async (folderID: string, userID: string) => {
-    const folder = await Folder.findOne({
-      _id: new ObjectId(folderID),
+  /**
+   * Takes out of the trash the folders below folderID that went there in
+   * the same trash operation as it (trashedWith === operationID: folderID
+   * itself when it was trashed directly, or the ancestor it was trashed
+   * with). For a folder trashed by myDrive 4.0.x (no trashedAt), that is
+   * every trashed folder below it that carries no trash record of its own.
+   */
+  restoreFoldersTrashedWith = async (
+    folderID: string,
+    userID: string,
+    legacy: boolean,
+    operationID: string = folderID
+  ) => {
+    const query = {
       owner: userID,
+      parentList: { $in: idVariants(folderID) },
+      trashed: true,
+      ...(legacy ? { trashedAt: null } : { trashedWith: operationID }),
+    };
+    await Folder.updateMany(query, {
+      $set: { trashed: null },
+      $unset: { trashedAt: "", trashedWith: "" },
     });
+  };
 
-    if (!folder) return null;
-
-    folder.trashed = true;
-
-    await folder.save();
-
-    return folder;
+  /** Rewrites parent and parentList of many folders in one round trip. */
+  setParentLists = async (
+    userID: string,
+    updates: { id: string; parent?: string; parentList: string[] }[]
+  ) => {
+    if (!updates.length) return;
+    await Folder.bulkWrite(
+      updates.map((update) => ({
+        updateOne: {
+          filter: { _id: new ObjectId(update.id), owner: userID },
+          update: {
+            $set: {
+              parentList: update.parentList,
+              ...(update.parent ? { parent: update.parent } : {}),
+            },
+          },
+        },
+      }))
+    );
   };
 
   // CREATE
@@ -231,20 +271,12 @@ class DbUtil {
     return result;
   };
 
-  deleteFoldersByParentList = async (
-    parentList: (string | ObjectId)[],
-    userID: string
-  ) => {
-    const result = await Folder.deleteMany({
+  deleteFoldersByIDs = async (folderIDs: string[], userID: string) => {
+    if (!folderIDs.length) return;
+    await Folder.deleteMany({
       owner: userID,
-      parentList: { $all: parentList },
+      _id: { $in: folderIDs.map((id) => new ObjectId(id)) },
     });
-    return result;
-  };
-
-  deleteFoldersByOwner = async (userID: string) => {
-    const result = await Folder.deleteMany({ owner: userID });
-    return result;
   };
 }
 

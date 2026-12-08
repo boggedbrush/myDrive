@@ -26,7 +26,6 @@ beforeAll(async () => {
 });
 
 const SECURITY_HEADERS = {
-  "access-control-allow-origin": "*",
   "x-dns-prefetch-control": "off",
   "x-frame-options": "SAMEORIGIN",
   "strict-transport-security": "max-age=15552000; includeSubDomains",
@@ -41,6 +40,7 @@ describe("SPA shell", () => {
     expect(res.status).toBe(200);
     expect(res.headers["content-type"]).toBe("text/html; charset=UTF-8");
     expect(res.headers).toMatchObject(SECURITY_HEADERS);
+    expect(res.headers["access-control-allow-origin"]).toBeUndefined();
     expect(res.headers["content-security-policy"]).toBeUndefined();
     expect(res.headers["x-powered-by"]).toBeUndefined();
     expect(res.headers["cache-control"]).toBe("public, max-age=0");
@@ -69,13 +69,21 @@ describe("SPA shell", () => {
     expect(res.headers).toMatchObject(SECURITY_HEADERS);
   });
 
-  test("current behaviour: unknown GET API paths also get index.html (200), other methods get 404", async () => {
-    const get = await request().get("/file-service/does-not-exist");
-    expect(get.status).toBe(200);
-    expect(get.text).toBe(indexHtml);
-    const post = await request().post("/file-service/does-not-exist");
-    expect(post.status).toBe(404);
-    expect(post.text).toContain("Cannot POST /file-service/does-not-exist");
+  test("unknown API paths get a JSON 404 for every method, never index.html", async () => {
+    for (const method of ["get", "post", "delete"]) {
+      for (const p of ["/file-service/does-not-exist", "/user-service/x/y", "/folder-service/remove-all"]) {
+        const res = await request()[method](p);
+        expect({ method, p, status: res.status }).toEqual({ method, p, status: 404 });
+        expect(res.headers["content-type"]).toBe("application/json; charset=utf-8");
+        expect(res.body).toEqual({ error: "Not Found" });
+      }
+    }
+  });
+
+  test("a client route that only starts like an API prefix still gets index.html", async () => {
+    const res = await request().get("/file-services");
+    expect(res.status).toBe(200);
+    expect(res.text).toBe(indexHtml);
   });
 
   test("API routes still win over the fallback", async () => {

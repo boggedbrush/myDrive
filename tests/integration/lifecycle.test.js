@@ -4,9 +4,13 @@
  * database rows and their stored blobs.
  *
  * Every test builds its own user and tree, so tests do not depend on each
- * other. Known bugs are encoded as test.failing with the correct expected
- * behaviour; where today's behaviour loses or orphans data, a separate
- * "current behaviour" test pins it so that it stays visible.
+ * other.
+ *
+ * Trash model: a trashed item keeps its place in the tree (parent and
+ * parentList), so restore can put it back. An item trashed directly has
+ * trashedAt and no trashedWith; an item that went to the trash along with
+ * a folder has trashedWith = that folder's id. Rows trashed by myDrive 4.0.x
+ * have neither and were re-rooted.
  */
 const fs = require("fs");
 const harness = require("../utils/harness");
@@ -94,9 +98,7 @@ describe("files: trash, restore, move, delete", () => {
     expect((await listNames(user.cookie, "parent=/")).files).toEqual(["root.txt"]);
   });
 
-  // Known bug: trashing a file in a folder rewrites its location to the
-  // root, and restore never puts it back.
-  test.failing("a restored file returns to its original folder", async () => {
+  test("a restored file returns to its original folder", async () => {
     const { user, folders, files } = await buildTree();
     await patch(user.cookie, "/file-service/trash", { id: files.b._id });
     await patch(user.cookie, "/file-service/restore", { id: files.b._id });
@@ -105,21 +107,108 @@ describe("files: trash, restore, move, delete", () => {
     expect(row.metadata.parentList).toBe(files.b.metadata.parentList);
   });
 
-  test("current behaviour: trashing a file in a folder moves it to the root, and it is restored there", async () => {
+  test("a trashed file keeps its location, is listed at the top of the trash, and is restored in place", async () => {
     const { user, folders, files } = await buildTree();
     await patch(user.cookie, "/file-service/trash", { id: files.b._id });
     let row = await fileRow(files.b._id);
     expect(row.metadata.trashed).toBe(true);
-    expect(row.metadata.parent).toBe("/");
-    expect(row.metadata.parentList).toBe("/");
+    expect(row.metadata.trashedAt).toBeInstanceOf(Date);
+    expect(row.metadata.trashedWith).toBeUndefined();
+    expect(row.metadata.parent).toBe(folders.B._id);
+    expect(row.metadata.parentList).toBe(files.b.metadata.parentList);
     expect((await listNames(user.cookie, "parent=/&trashMode=true")).files).toEqual(["b.txt"]);
+    expect((await listNames(user.cookie, `parent=${folders.B._id}`)).files).toEqual([]);
 
-    await patch(user.cookie, "/file-service/restore", { id: files.b._id });
+    const restore = await patch(user.cookie, "/file-service/restore", { id: files.b._id });
+    expect(restore.status).toBe(200);
+    expect(restore.body.metadata.parent).toBe(folders.B._id);
     row = await fileRow(files.b._id);
     expect(row.metadata.trashed).toBeNull();
+    expect(row.metadata.trashedAt).toBeUndefined();
+    expect((await listNames(user.cookie, `parent=${folders.B._id}`)).files).toEqual(["b.txt"]);
+    expect((await listNames(user.cookie, "parent=/&trashMode=true")).files).toEqual([]);
+  });
+
+  test("a file whose folder was deleted meanwhile is restored to the root", async () => {
+    const { user, folders, files } = await buildTree();
+    await patch(user.cookie, "/file-service/trash", { id: files.c._id });
+    expect((await del(user.cookie, "/folder-service/remove", { id: folders.C._id })).status).toBe(200);
+    // Separately trashed, so it outlives the folder delete.
+    expect(await fileRow(files.c._id)).not.toBeNull();
+    const res = await patch(user.cookie, "/file-service/restore-multi", { items: [{ type: "file", id: files.c._id }] });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ items: [{ id: String(files.c._id), type: "file", parent: "/", parentName: null }] });
+    const row = await fileRow(files.c._id);
     expect(row.metadata.parent).toBe("/");
-    expect((await listNames(user.cookie, "parent=/")).files).toEqual(["b.txt", "root.txt"]);
-    expect((await listNames(user.cookie, `parent=${folders.B._id}`)).files).toEqual([]);
+    expect(row.metadata.parentList).toBe("/");
+    expect((await listNames(user.cookie, "parent=/")).files).toEqual(["c.txt", "root.txt"]);
+  });
+
+  test("a file whose folder is itself in the trash is restored to the root", async () => {
+    const { user, folders, files } = await buildTree();
+    await patch(user.cookie, "/file-service/trash", { id: files.b._id });
+    await patch(user.cookie, "/folder-service/trash", { id: folders.A._id });
+    const res = await patch(user.cookie, "/file-service/restore-multi", { items: [{ type: "file", id: files.b._id }] });
+    expect(res.body.items).toEqual([{ id: String(files.b._id), type: "file", parent: "/", parentName: null }]);
+    expect((await fileRow(files.b._id)).metadata.parentList).toBe("/");
+    // A and the rest of its subtree stay in the trash.
+    expect((await fileRow(files.c._id)).metadata.trashed).toBe(true);
+    expect((await folderRow(folders.A._id)).trashed).toBe(true);
+  });
+
+  test("restore-multi reports where each item went back to", async () => {
+    const { user, folders, files } = await buildTree();
+    const items = [
+      { type: "file", id: files.root._id },
+      { type: "file", id: files.b._id },
+      { type: "folder", id: folders.C._id },
+    ];
+    await patch(user.cookie, "/file-service/trash-multi", { items });
+    const res = await patch(user.cookie, "/file-service/restore-multi", { items });
+    expect(res.status).toBe(200);
+    expect(res.body.items).toEqual([
+      { id: folders.C._id, type: "folder", parent: folders.B._id, parentName: "B" },
+      { id: String(files.root._id), type: "file", parent: "/", parentName: null },
+      { id: String(files.b._id), type: "file", parent: folders.B._id, parentName: "B" },
+    ]);
+    expect((await listNames(user.cookie, `parent=${folders.B._id}`))).toEqual({ files: ["b.txt"], folders: ["C"] });
+    expect((await fileRow(files.c._id)).metadata.trashed).toBeNull();
+  });
+
+  test("trashing a file twice keeps its first trash date", async () => {
+    const { user, files } = await buildTree();
+    await patch(user.cookie, "/file-service/trash", { id: files.a._id });
+    const first = (await fileRow(files.a._id)).metadata.trashedAt;
+    const again = await patch(user.cookie, "/file-service/trash", { id: files.a._id });
+    expect(again.status).toBe(200);
+    expect((await fileRow(files.a._id)).metadata.trashedAt).toEqual(first);
+  });
+
+  test("files cannot be moved into a folder in the trash", async () => {
+    const { user, folders, files } = await buildTree();
+    await patch(user.cookie, "/folder-service/trash", { id: folders.Other._id });
+    const res = await patch(user.cookie, "/file-service/move", { id: files.root._id, parentID: folders.Other._id });
+    expect(res.status).toBe(400);
+    expect(res.text).toBe("Cannot move items into a folder in the trash");
+    expect((await fileRow(files.root._id)).metadata.parent).toBe("/");
+  });
+
+  test("uploads and new folders into a folder in the trash are refused", async () => {
+    const { user, folders } = await buildTree();
+    await patch(user.cookie, "/folder-service/trash", { id: folders.Other._id });
+    const up = await uploadFile(user.cookie, { name: "late.txt", data: Buffer.from("late"), parent: folders.Other._id });
+    expect(up.status).toBe(400);
+    expect(await ctx.collections.files.countDocuments({ filename: "late.txt", "metadata.owner": user.id })).toBe(0);
+    const mk = await request()
+      .post("/folder-service/create")
+      .set("Cookie", user.cookie)
+      .send({ name: "late", parent: folders.Other._id });
+    expect(mk.status).toBe(400);
+    const missing = await request()
+      .post("/folder-service/create")
+      .set("Cookie", user.cookie)
+      .send({ name: "late", parent: "5f7e5d8d1f962d5a0f5e8a9e" });
+    expect(missing.status).toBe(404);
   });
 
   test("trash-multi and restore-multi on files", async () => {
@@ -207,9 +296,7 @@ describe("files: trash, restore, move, delete", () => {
     expect((await fileRow(files.root._id)).metadata.trashed).toBeUndefined();
   });
 
-  // Known bug: a file whose stored blob is already gone can never be
-  // deleted (the blob unlink error aborts the delete before the row goes).
-  test.failing("a file whose blob is missing can still be deleted", async () => {
+  test("a file whose blob is missing can still be deleted", async () => {
     const { user, files } = await buildTree();
     fs.rmSync(harness.storedPathFor(files.root));
     const res = await del(user.cookie, "/file-service/remove", { id: files.root._id });
@@ -217,12 +304,60 @@ describe("files: trash, restore, move, delete", () => {
     expect(await fileRow(files.root._id)).toBeNull();
   });
 
-  test("current behaviour: deleting a file whose blob is missing is a 500 and the row stays", async () => {
+  test("a blob that cannot be removed fails the delete with a 500 and keeps the row", async () => {
     const { user, files } = await buildTree();
-    fs.rmSync(harness.storedPathFor(files.root));
-    const res = await del(user.cookie, "/file-service/remove", { id: files.root._id });
-    expect(res.status).toBe(500);
-    expect(await fileRow(files.root._id)).not.toBeNull();
+    const blob = harness.storedPathFor(files.root);
+    // A directory in place of the blob: unlink fails with something other
+    // than "not found".
+    fs.rmSync(blob);
+    fs.mkdirSync(blob);
+    try {
+      const res = await del(user.cookie, "/file-service/remove", { id: files.root._id });
+      expect(res.status).toBe(500);
+      expect(await fileRow(files.root._id)).not.toBeNull();
+    } finally {
+      fs.rmSync(blob, { recursive: true });
+    }
+  });
+
+  test("remove-multi reports a partial failure, deletes the rest and keeps the folders of the failed file", async () => {
+    const { user, folders, files } = await buildTree();
+    const blob = harness.storedPathFor(files.b);
+    fs.rmSync(blob);
+    fs.mkdirSync(blob);
+    try {
+      const res = await del(user.cookie, "/file-service/remove-multi", {
+        items: [
+          { type: "file", id: files.root._id },
+          { type: "folder", id: folders.R._id },
+        ],
+      });
+      expect(res.status).toBe(500);
+      expect(res.text).toBe("1 of 2 items could not be deleted");
+      expect(await fileRow(files.root._id)).toBeNull();
+      for (const k of ["r", "a", "c"]) expect(await fileRow(files[k]._id)).toBeNull();
+      expect(await fileRow(files.b._id)).not.toBeNull();
+      // b.txt stays reachable: its ancestors stay, the folder below it goes.
+      for (const f of ["R", "A", "B"]) expect(await folderRow(folders[f]._id)).not.toBeNull();
+      expect(await folderRow(folders.C._id)).toBeNull();
+    } finally {
+      fs.rmSync(blob, { recursive: true });
+    }
+  });
+
+  test("remove-multi of items that no longer exist is a 404; a mix with existing ones succeeds", async () => {
+    const { user, files } = await buildTree();
+    const gone = "5f7e5d8d1f962d5a0f5e8a9e";
+    const none = await del(user.cookie, "/file-service/remove-multi", { items: [{ type: "file", id: gone }] });
+    expect(none.status).toBe(404);
+    const mixed = await del(user.cookie, "/file-service/remove-multi", {
+      items: [
+        { type: "file", id: gone },
+        { type: "file", id: files.root._id },
+      ],
+    });
+    expect(mixed.status).toBe(200);
+    expect(await fileRow(files.root._id)).toBeNull();
   });
 
   describe("file whose thumbnail document is missing", () => {
@@ -239,22 +374,12 @@ describe("files: trash, restore, move, delete", () => {
       return { user, doc };
     };
 
-    // Known bug: a missing thumbnail document makes the file undeletable.
-    test.failing("can still be deleted", async () => {
+    test("can still be deleted", async () => {
       const { user, doc } = await setup();
       const res = await del(user.cookie, "/file-service/remove", { id: doc._id.toString() });
       expect(res.status).toBe(200);
       expect(await fileRow(doc._id)).toBeNull();
       expect(blobExists(doc)).toBe(false);
-    });
-
-    test("current behaviour: delete answers 404 and the file and its blob stay", async () => {
-      const { user, doc } = await setup();
-      const res = await del(user.cookie, "/file-service/remove", { id: doc._id.toString() });
-      expect(res.status).toBe(404);
-      expect(res.text).toBe("Thumbnail Not Found");
-      expect(await fileRow(doc._id)).not.toBeNull();
-      expect(blobExists(doc)).toBe(true);
     });
   });
 });
@@ -279,18 +404,13 @@ describe("folders: trash and restore", () => {
     expect((await folderRow(A._id)).parentList).toEqual(["/", R._id]);
   });
 
-  // Known bug: files inside a trashed NESTED folder (and its sub-folders)
-  // are not trashed, because the folder is re-rooted first and the file
-  // match is a substring regex on the re-rooted parent list.
-  test.failing("trashing a nested folder trashes the files in its subtree", async () => {
+  test("trashing a nested folder trashes the files in its subtree", async () => {
     const { user, folders, files } = await buildTree();
     await patch(user.cookie, "/folder-service/trash", { id: folders.A._id });
     for (const k of ["a", "b", "c"]) expect((await fileRow(files[k]._id)).metadata.trashed).toBe(true);
   });
 
-  // Known bug: a trashed nested folder is moved to the root, and restore
-  // leaves it there instead of under its original parent.
-  test.failing("a restored nested folder returns under its original parent", async () => {
+  test("a restored nested folder returns under its original parent", async () => {
     const { user, folders } = await buildTree();
     await patch(user.cookie, "/folder-service/trash", { id: folders.A._id });
     await patch(user.cookie, "/folder-service/restore", { id: folders.A._id });
@@ -299,39 +419,170 @@ describe("folders: trash and restore", () => {
     expect(a.parentList).toEqual(["/", folders.R._id]);
   });
 
-  test("current behaviour: trashing a nested folder re-roots it, trashes sub-folders, leaves its files live", async () => {
+  test("trashing a nested folder keeps it in place and hides its subtree from listings and search", async () => {
     const { user, folders, files } = await buildTree();
     const { R, A, B, C } = folders;
     expect((await patch(user.cookie, "/folder-service/trash", { id: A._id })).status).toBe(200);
 
     const a = await folderRow(A._id);
     expect(a.trashed).toBe(true);
-    expect(a.parent).toBe("/");
-    expect(a.parentList).toEqual(["/"]);
-    expect((await folderRow(B._id)).trashed).toBe(true);
-    expect((await folderRow(C._id)).trashed).toBe(true);
-    // Sub-folders keep their old ancestry, which still names R.
+    expect(a.trashedAt).toBeInstanceOf(Date);
+    expect(a.trashedWith).toBeUndefined();
+    expect(a.parent).toBe(R._id);
+    expect(a.parentList).toEqual(["/", R._id]);
+    for (const f of [B, C]) {
+      const row = await folderRow(f._id);
+      expect(row.trashed).toBe(true);
+      expect(row.trashedWith).toBe(A._id);
+    }
     expect((await folderRow(B._id)).parentList).toEqual(["/", R._id, A._id]);
     expect((await folderRow(R._id)).trashed).toBeUndefined();
+    for (const k of ["a", "b", "c"]) expect((await fileRow(files[k]._id)).metadata.trashedWith).toBe(A._id);
 
-    // The files are not trashed: they stay live and show up in search,
-    // quick-list and inside the trashed folder's non-trash listing.
-    for (const k of ["a", "b", "c"]) expect((await fileRow(files[k]._id)).metadata.trashed).toBeUndefined();
     const search = await request().get("/file-service/list?search=.txt").set("Cookie", user.cookie);
-    expect(search.body.map((f) => f.filename).sort()).toEqual(["a.txt", "b.txt", "c.txt", "r.txt", "root.txt"]);
-    expect((await listNames(user.cookie, `parent=${A._id}`)).files).toEqual(["a.txt"]);
+    expect(search.body.map((f) => f.filename).sort()).toEqual(["r.txt", "root.txt"]);
+    const quick = await request().get("/file-service/quick-list").set("Cookie", user.cookie);
+    expect(quick.body.map((f) => f.filename).sort()).toEqual(["r.txt", "root.txt"]);
+    expect((await listNames(user.cookie, `parent=${R._id}`))).toEqual({ files: ["r.txt"], folders: [] });
 
-    expect((await listNames(user.cookie, "parent=/&trashMode=true")).folders).toEqual(["A"]);
-    expect((await listNames(user.cookie, `parent=${R._id}`)).folders).toEqual([]);
+    expect(await listNames(user.cookie, "parent=/&trashMode=true")).toEqual({ files: [], folders: ["A"] });
+    expect(await listNames(user.cookie, `parent=${A._id}&trashMode=true`)).toEqual({ files: ["a.txt"], folders: ["B"] });
 
-    // Restore puts A at the root; the folders come back, the files were
-    // never trashed.
-    expect((await patch(user.cookie, "/folder-service/restore", { id: A._id })).status).toBe(200);
-    const restored = await folderRow(A._id);
-    expect(restored.trashed).toBeNull();
-    expect(restored.parent).toBe("/");
-    expect((await folderRow(C._id)).trashed).toBeNull();
-    expect((await listNames(user.cookie, "parent=/")).folders).toEqual(["A", "Other", "R"]);
+    const restore = await patch(user.cookie, "/folder-service/restore", { id: A._id });
+    expect(restore.status).toBe(200);
+    expect(restore.body.parent).toBe(R._id);
+    for (const f of [A, B, C]) {
+      const row = await folderRow(f._id);
+      expect(row.trashed).toBeNull();
+      expect(row.trashedAt).toBeUndefined();
+      expect(row.trashedWith).toBeUndefined();
+    }
+    for (const k of ["a", "b", "c"]) expect((await fileRow(files[k]._id)).metadata.trashed).toBeNull();
+    expect((await listNames(user.cookie, "parent=/")).folders).toEqual(["Other", "R"]);
+    expect((await listNames(user.cookie, `parent=${R._id}`)).folders).toEqual(["A"]);
+    expect((await listNames(user.cookie, `parent=${C._id}`)).files).toEqual(["c.txt"]);
+  });
+
+  test("items trashed separately before their folder stay separate trash items", async () => {
+    const { user, folders, files } = await buildTree();
+    const { A, B } = folders;
+    await patch(user.cookie, "/file-service/trash", { id: files.b._id });
+    await patch(user.cookie, "/folder-service/trash", { id: folders.C._id });
+    await patch(user.cookie, "/folder-service/trash", { id: A._id });
+
+    // Each item is listed once, at the top level of what was trashed.
+    expect(await listNames(user.cookie, "parent=/&trashMode=true")).toEqual({ files: ["b.txt"], folders: ["A", "C"] });
+    expect(await listNames(user.cookie, `parent=${B._id}&trashMode=true`)).toEqual({ files: [], folders: [] });
+    expect((await fileRow(files.b._id)).metadata.trashedWith).toBeUndefined();
+    expect((await folderRow(folders.C._id)).trashedWith).toBeUndefined();
+    // c.txt went with C, not with A.
+    expect((await fileRow(files.c._id)).metadata.trashedWith).toBe(folders.C._id);
+
+    // Restoring A brings back what was trashed with it, nothing more.
+    await patch(user.cookie, "/folder-service/restore", { id: A._id });
+    expect((await folderRow(B._id)).trashed).toBeNull();
+    expect((await fileRow(files.a._id)).metadata.trashed).toBeNull();
+    expect((await fileRow(files.b._id)).metadata.trashed).toBe(true);
+    expect((await folderRow(folders.C._id)).trashed).toBe(true);
+    expect(await listNames(user.cookie, "parent=/&trashMode=true")).toEqual({ files: ["b.txt"], folders: ["C"] });
+
+    // Now that B is back, b.txt and C are restored into it.
+    await patch(user.cookie, "/file-service/restore-multi", {
+      items: [
+        { type: "file", id: files.b._id },
+        { type: "folder", id: folders.C._id },
+      ],
+    });
+    expect(await listNames(user.cookie, `parent=${B._id}`)).toEqual({ files: ["b.txt"], folders: ["C"] });
+    expect((await fileRow(files.c._id)).metadata.trashed).toBeNull();
+  });
+
+  test("a folder restored from inside a trashed folder goes to the root with its subtree", async () => {
+    const { user, folders, files } = await buildTree();
+    await patch(user.cookie, "/folder-service/trash", { id: folders.A._id });
+    const res = await patch(user.cookie, "/file-service/restore-multi", { items: [{ type: "folder", id: folders.B._id }] });
+    expect(res.body.items).toEqual([{ id: folders.B._id, type: "folder", parent: "/", parentName: null }]);
+    expect((await folderRow(folders.B._id)).parentList).toEqual(["/"]);
+    const c = await folderRow(folders.C._id);
+    expect(c.trashed).toBeNull();
+    expect(c.parentList).toEqual(["/", folders.B._id]);
+    for (const k of ["b", "c"]) expect((await fileRow(files[k]._id)).metadata.trashed).toBeNull();
+    expect((await fileRow(files.c._id)).metadata.parentList).toBe(`/,${folders.B._id},${folders.C._id}`);
+    // A and a.txt stay in the trash.
+    expect((await fileRow(files.a._id)).metadata.trashed).toBe(true);
+    expect(await listNames(user.cookie, "parent=/&trashMode=true")).toEqual({ files: [], folders: ["A"] });
+  });
+
+  test("a folder whose parent was deleted meanwhile is restored to the root", async () => {
+    const { user, folders, files } = await buildTree();
+    await patch(user.cookie, "/folder-service/trash", { id: folders.B._id });
+    await patch(user.cookie, "/folder-service/trash", { id: folders.R._id });
+    expect((await del(user.cookie, "/folder-service/remove", { id: folders.R._id })).status).toBe(200);
+    expect(await folderRow(folders.A._id)).toBeNull();
+    expect(await fileRow(files.a._id)).toBeNull();
+    // B was trashed on its own, so it survives in the trash with its subtree.
+    expect(await listNames(user.cookie, "parent=/&trashMode=true")).toEqual({ files: [], folders: ["B"] });
+
+    const restore = await patch(user.cookie, "/folder-service/restore", { id: folders.B._id });
+    expect(restore.status).toBe(200);
+    expect(restore.body.parent).toBe("/");
+    expect((await folderRow(folders.C._id)).parentList).toEqual(["/", folders.B._id]);
+    expect((await fileRow(files.c._id)).metadata.parentList).toBe(`/,${folders.B._id},${folders.C._id}`);
+    expect((await listNames(user.cookie, "parent=/")).folders).toEqual(["B", "Other"]);
+  });
+
+  describe("rows trashed by myDrive 4.0.x (re-rooted, no trash record)", () => {
+    // What 4.0.x left behind after trashing nested folder A: A moved to the
+    // root, B and C trashed with their old ancestry, the files not trashed.
+    // After trashing root-level folder Other with a file in it: both trashed.
+    const legacyTrash = async () => {
+      const tree = await buildTree();
+      const { folders } = tree;
+      const other = await uploadFile(tree.user.cookie, { name: "o.txt", data: Buffer.from("o"), parent: folders.Other._id });
+      tree.files.o = await fileRow(other.body._id);
+      await ctx.collections.folders.updateOne({ _id: oid(folders.A._id) }, { $set: { trashed: true, parent: "/", parentList: ["/"] } });
+      await ctx.collections.folders.updateMany({ _id: { $in: [oid(folders.B._id), oid(folders.C._id)] } }, { $set: { trashed: true } });
+      await ctx.collections.folders.updateOne({ _id: oid(folders.Other._id) }, { $set: { trashed: true } });
+      await ctx.collections.files.updateOne({ _id: oid(other.body._id) }, { $set: { "metadata.trashed": true } });
+      return tree;
+    };
+
+    test("are listed once, at the top level of the trash", async () => {
+      const { user, folders } = await legacyTrash();
+      expect(await listNames(user.cookie, "parent=/&trashMode=true")).toEqual({ files: [], folders: ["A", "Other"] });
+      expect(await listNames(user.cookie, `parent=${folders.A._id}&trashMode=true`)).toEqual({ files: [], folders: ["B"] });
+      expect(await listNames(user.cookie, `parent=${folders.Other._id}&trashMode=true`)).toEqual({ files: ["o.txt"], folders: [] });
+    });
+
+    test("restore brings the subtree back at the root and repairs its ancestry", async () => {
+      const { user, folders, files } = await legacyTrash();
+      const res = await patch(user.cookie, "/file-service/restore-multi", {
+        items: [
+          { type: "folder", id: folders.A._id },
+          { type: "folder", id: folders.Other._id },
+        ],
+      });
+      expect(res.status).toBe(200);
+      expect(res.body.items.map((i) => i.parent)).toEqual(["/", "/"]);
+      for (const f of ["A", "B", "C", "Other"]) expect((await folderRow(folders[f]._id)).trashed).toBeNull();
+      expect((await fileRow(files.o._id)).metadata.trashed).toBeNull();
+      expect((await folderRow(folders.B._id)).parentList).toEqual(["/", folders.A._id]);
+      expect((await fileRow(files.c._id)).metadata.parentList).toBe(`/,${folders.A._id},${folders.B._id},${folders.C._id}`);
+      expect((await listNames(user.cookie, "parent=/")).folders).toEqual(["A", "Other", "R"]);
+    });
+
+    test("empty trash deletes them with everything below", async () => {
+      const { user, folders, files } = await legacyTrash();
+      const res = await del(user.cookie, "/folder-service/empty-trash");
+      expect(res.status).toBe(200);
+      for (const f of ["A", "B", "C", "Other"]) expect(await folderRow(folders[f]._id)).toBeNull();
+      for (const k of ["a", "b", "c", "o"]) {
+        expect(await fileRow(files[k]._id)).toBeNull();
+        expect(blobExists(files[k])).toBe(false);
+      }
+      expect(await folderRow(folders.R._id)).not.toBeNull();
+      expect(await fileRow(files.r._id)).not.toBeNull();
+    });
   });
 
   test("trash-multi and restore-multi on folders", async () => {
@@ -372,40 +623,67 @@ describe("folders: move", () => {
     expect((await fileRow(files.c._id)).metadata.parentList).toBe(`/,${folders.B._id},${folders.C._id}`);
   });
 
-  // Known bug: there is no cycle check; a folder can be moved into its own
-  // descendant, detaching the subtree from the root.
-  test.failing("moving a folder into its own descendant is rejected", async () => {
+  test("moving a folder into its own descendant is rejected", async () => {
     const { user, folders } = await buildTree();
     const res = await patch(user.cookie, "/folder-service/move", { id: folders.A._id, parentID: folders.C._id });
-    expect(res.status).toBeGreaterThanOrEqual(400);
-    expect(res.status).toBeLessThan(500);
+    expect(res.status).toBe(400);
+    expect(res.text).toBe("Cannot move a folder into itself");
+    expect((await folderRow(folders.A._id)).parent).toBe(folders.R._id);
+    expect((await folderRow(folders.C._id)).parentList).toEqual(["/", folders.R._id, folders.A._id, folders.B._id]);
+  });
+
+  test("moving a folder into itself is rejected, also through move-multi, which then moves nothing", async () => {
+    const { user, folders, files } = await buildTree();
+    const self = await patch(user.cookie, "/folder-service/move", { id: folders.A._id, parentID: folders.A._id });
+    expect(self.status).toBe(400);
+    const multi = await patch(user.cookie, "/file-service/move-multi", {
+      items: [
+        { type: "file", id: files.root._id },
+        { type: "folder", id: folders.R._id },
+      ],
+      parentID: folders.B._id,
+    });
+    expect(multi.status).toBe(400);
+    expect((await fileRow(files.root._id)).metadata.parent).toBe("/");
+    expect((await folderRow(folders.R._id)).parent).toBe("/");
+  });
+
+  test("a folder cannot be moved into a folder in the trash", async () => {
+    const { user, folders } = await buildTree();
+    await patch(user.cookie, "/folder-service/trash", { id: folders.Other._id });
+    const res = await patch(user.cookie, "/folder-service/move", { id: folders.A._id, parentID: folders.Other._id });
+    expect(res.status).toBe(400);
     expect((await folderRow(folders.A._id)).parent).toBe(folders.R._id);
   });
 
-  test("current behaviour: moving a folder into its own descendant succeeds and detaches the subtree", async () => {
-    const { user, folders } = await buildTree();
-    const { R, A, C } = folders;
-    const res = await patch(user.cookie, "/folder-service/move", { id: A._id, parentID: C._id });
-    expect(res.status).toBe(200);
-    const a = await folderRow(A._id);
-    expect(a.parent).toBe(C._id);
-    expect(a.parentList).toEqual(["/", R._id, A._id, folders.B._id, C._id]);
-    // A is no longer reachable from the root or from R.
-    expect((await listNames(user.cookie, `parent=${R._id}`)).folders).toEqual([]);
-    expect((await listNames(user.cookie, "parent=/")).folders).toEqual(["Other", "R"]);
+  test("trashed items below a moved folder follow it, and restore into the new place", async () => {
+    const { user, folders, files } = await buildTree();
+    const { A, B, C, Other } = folders;
+    await patch(user.cookie, "/file-service/trash", { id: files.b._id });
+    await patch(user.cookie, "/folder-service/trash", { id: C._id });
+    expect((await patch(user.cookie, "/folder-service/move", { id: A._id, parentID: Other._id })).status).toBe(200);
+    expect((await fileRow(files.b._id)).metadata.parentList).toBe(`/,${Other._id},${A._id},${B._id}`);
+    expect((await folderRow(C._id)).parentList).toEqual(["/", Other._id, A._id, B._id]);
+    expect((await fileRow(files.c._id)).metadata.parentList).toBe(`/,${Other._id},${A._id},${B._id},${C._id}`);
+
+    await patch(user.cookie, "/file-service/restore-multi", {
+      items: [
+        { type: "file", id: files.b._id },
+        { type: "folder", id: C._id },
+      ],
+    });
+    expect(await listNames(user.cookie, `parent=${B._id}`)).toEqual({ files: ["b.txt"], folders: ["C"] });
   });
 });
 
 describe("folders: permanent delete", () => {
-  // Known bug: descendant folder rows survive a folder delete, because the
-  // delete matches the stored string ids against an ObjectId.
-  test.failing("deleting a folder deletes the rows of all its descendant folders", async () => {
+  test("deleting a folder deletes the rows of all its descendant folders", async () => {
     const { user, folders } = await buildTree();
     await del(user.cookie, "/folder-service/remove", { id: folders.R._id });
     for (const f of ["A", "B", "C"]) expect(await folderRow(folders[f]._id)).toBeNull();
   });
 
-  test("current behaviour: deleting a root-level folder deletes all files and blobs below it but leaves descendant folder rows", async () => {
+  test("deleting a root-level folder deletes every folder, file and blob below it and nothing else", async () => {
     const { user, folders, files } = await buildTree();
     const res = await del(user.cookie, "/folder-service/remove", { id: folders.R._id });
     expect(res.status).toBe(200);
@@ -414,7 +692,8 @@ describe("folders: permanent delete", () => {
       expect(await fileRow(files[k]._id)).toBeNull();
       expect(blobExists(files[k])).toBe(false);
     }
-    for (const f of ["A", "B", "C"]) expect(await folderRow(folders[f]._id)).not.toBeNull();
+    for (const f of ["A", "B", "C"]) expect(await folderRow(folders[f]._id)).toBeNull();
+    expect(await folderRow(folders.Other._id)).not.toBeNull();
     expect(await fileRow(files.root._id)).not.toBeNull();
     expect(blobExists(files.root)).toBe(true);
   });
@@ -430,10 +709,7 @@ describe("folders: permanent delete", () => {
     expect(await fileRow(files.r._id)).not.toBeNull();
   });
 
-  // Known bug: emptying a trashed nested folder from the trash leaves the
-  // files of its subtree behind (rows and encrypted blobs), now pointing at
-  // folders that no longer exist.
-  test.failing("deleting a trashed nested folder deletes its files and blobs", async () => {
+  test("deleting a trashed nested folder deletes its files and blobs", async () => {
     const { user, folders, files } = await buildTree();
     await patch(user.cookie, "/folder-service/trash", { id: folders.A._id });
     await del(user.cookie, "/folder-service/remove", { id: folders.A._id });
@@ -443,22 +719,47 @@ describe("folders: permanent delete", () => {
     }
   });
 
-  test("current behaviour: deleting a trashed nested folder orphans its files, which stay live and count as storage", async () => {
+  test("deleting a trashed nested folder leaves no rows behind and frees the storage", async () => {
     const { user, folders, files } = await buildTree();
     await patch(user.cookie, "/folder-service/trash", { id: folders.A._id });
     const res = await del(user.cookie, "/folder-service/remove", { id: folders.A._id });
     expect(res.status).toBe(200);
-    expect(await folderRow(folders.A._id)).toBeNull();
-    for (const k of ["a", "b", "c"]) {
-      const row = await fileRow(files[k]._id);
-      expect(row).not.toBeNull();
-      expect(row.metadata.trashed).toBeUndefined();
-      expect(blobExists(files[k])).toBe(true);
-    }
-    // Folder rows of B and C also remain (trashed, under a deleted parent).
-    expect((await folderRow(folders.B._id)).trashed).toBe(true);
+    for (const f of ["A", "B", "C"]) expect(await folderRow(folders[f]._id)).toBeNull();
     const search = await request().get("/file-service/list?search=a.txt").set("Cookie", user.cookie);
-    expect(search.body.map((f) => f.filename)).toEqual(["a.txt"]);
+    expect(search.body).toEqual([]);
+    const usage = await request().get("/file-service/storage-usage").set("Cookie", user.cookie);
+    expect(usage.body.myDrive).toBe(2 * 32);
+    expect(await fileRow(files.r._id)).not.toBeNull();
+  });
+
+  test("deleting a folder whose file has no thumbnail document left still deletes everything", async () => {
+    const { user, folders, files } = await buildTree();
+    await ctx.collections.files.updateOne(
+      { _id: oid(files.a._id) },
+      { $set: { "metadata.hasThumbnail": true, "metadata.thumbnailID": "5f7e5d8d1f962d5a0f5e8a9e" } }
+    );
+    fs.rmSync(harness.storedPathFor(files.b));
+    const res = await del(user.cookie, "/folder-service/remove", { id: folders.A._id });
+    expect(res.status).toBe(200);
+    for (const k of ["a", "b", "c"]) expect(await fileRow(files[k]._id)).toBeNull();
+    for (const f of ["A", "B", "C"]) expect(await folderRow(folders[f]._id)).toBeNull();
+  });
+
+  test("a folder delete that cannot remove a blob answers 500 and keeps that file reachable", async () => {
+    const { user, folders, files } = await buildTree();
+    const blob = harness.storedPathFor(files.c);
+    fs.rmSync(blob);
+    fs.mkdirSync(blob);
+    try {
+      const res = await del(user.cookie, "/folder-service/remove", { id: folders.A._id });
+      expect(res.status).toBe(500);
+      expect(res.text).toBe("1 of 3 files in the folder could not be deleted");
+      expect(await fileRow(files.a._id)).toBeNull();
+      expect(await fileRow(files.c._id)).not.toBeNull();
+      for (const f of ["A", "B", "C"]) expect(await folderRow(folders[f]._id)).not.toBeNull();
+    } finally {
+      fs.rmSync(blob, { recursive: true });
+    }
   });
 
   test("remove-multi deletes deeper folders first and their files", async () => {
@@ -476,27 +777,67 @@ describe("folders: permanent delete", () => {
   });
 });
 
-describe("remove-all", () => {
-  test("deletes every folder, file and blob of the user and nothing of other users", async () => {
+describe("empty trash", () => {
+  test("deletes everything in the trash of the user, and nothing else", async () => {
     const mine = await buildTree();
     const theirs = await buildTree();
-    const res = await del(mine.user.cookie, "/folder-service/remove-all", {});
+    const { user, folders, files } = mine;
+    await patch(user.cookie, "/file-service/trash", { id: files.root._id });
+    await patch(user.cookie, "/file-service/trash", { id: files.c._id });
+    await patch(user.cookie, "/folder-service/trash", { id: folders.A._id });
+    await patch(theirs.user.cookie, "/folder-service/trash", { id: theirs.folders.R._id });
+
+    const before = await request().get("/file-service/storage-usage").set("Cookie", user.cookie);
+    expect(before.body.myDrive).toBe(5 * 32);
+
+    const res = await del(user.cookie, "/folder-service/empty-trash");
     expect(res.status).toBe(200);
-    expect(await ctx.collections.files.countDocuments({ "metadata.owner": mine.user.id })).toBe(0);
-    expect(await ctx.collections.folders.countDocuments({ owner: mine.user.id })).toBe(0);
-    for (const f of Object.values(mine.files)) expect(blobExists(f)).toBe(false);
+    expect(res.body).toEqual({ files: 4, folders: 3 });
+    for (const k of ["root", "a", "b", "c"]) {
+      expect(await fileRow(files[k]._id)).toBeNull();
+      expect(blobExists(files[k])).toBe(false);
+    }
+    for (const f of ["A", "B", "C"]) expect(await folderRow(folders[f]._id)).toBeNull();
+    expect(await fileRow(files.r._id)).not.toBeNull();
+    expect(blobExists(files.r)).toBe(true);
+    for (const f of ["R", "Other"]) expect(await folderRow(folders[f]._id)).not.toBeNull();
+    expect(await listNames(user.cookie, "parent=/&trashMode=true")).toEqual({ files: [], folders: [] });
+
+    const after = await request().get("/file-service/storage-usage").set("Cookie", user.cookie);
+    expect(after.body.myDrive).toBe(32);
 
     expect(await ctx.collections.files.countDocuments({ "metadata.owner": theirs.user.id })).toBe(5);
     expect(await ctx.collections.folders.countDocuments({ owner: theirs.user.id })).toBe(5);
     for (const f of Object.values(theirs.files)) expect(blobExists(f)).toBe(true);
   });
 
-  test("needs no confirmation and no body (unauthenticated is still refused)", async () => {
+  test("an empty trash is a no-op; unauthenticated is refused", async () => {
     const { user } = await buildTree();
-    expect((await request().delete("/folder-service/remove-all")).status).toBe(401);
-    const res = await request().delete("/folder-service/remove-all").set("Cookie", user.cookie);
+    expect((await request().delete("/folder-service/empty-trash")).status).toBe(401);
+    const res = await request().delete("/folder-service/empty-trash").set("Cookie", user.cookie);
     expect(res.status).toBe(200);
-    expect(await ctx.collections.files.countDocuments({ "metadata.owner": user.id })).toBe(0);
+    expect(res.body).toEqual({ files: 0, folders: 0 });
+    expect(await ctx.collections.files.countDocuments({ "metadata.owner": user.id })).toBe(5);
+  });
+
+  test("tolerates missing blobs and thumbnail documents", async () => {
+    const { user, folders, files } = await buildTree();
+    await ctx.collections.files.updateOne(
+      { _id: oid(files.b._id) },
+      { $set: { "metadata.hasThumbnail": true, "metadata.thumbnailID": "5f7e5d8d1f962d5a0f5e8a9e" } }
+    );
+    fs.rmSync(harness.storedPathFor(files.a));
+    await patch(user.cookie, "/folder-service/trash", { id: folders.A._id });
+    const res = await del(user.cookie, "/folder-service/empty-trash");
+    expect(res.status).toBe(200);
+    for (const k of ["a", "b", "c"]) expect(await fileRow(files[k]._id)).toBeNull();
+  });
+
+  test("the old remove-all endpoint is gone", async () => {
+    const { user } = await buildTree();
+    const res = await request().delete("/folder-service/remove-all").set("Cookie", user.cookie);
+    expect(res.status).toBe(404);
+    expect(await ctx.collections.files.countDocuments({ "metadata.owner": user.id })).toBe(5);
   });
 });
 

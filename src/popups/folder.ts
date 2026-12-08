@@ -16,6 +16,13 @@ export const deleteFolderPopup = async () =>
     confirmLabel: "Delete forever",
   });
 
+export const emptyTrashPopup = async () =>
+  confirmDialog({
+    title: "Delete forever?",
+    text: "All items in the trash will be deleted forever and you won't be able to restore them.",
+    confirmLabel: "Delete forever",
+  });
+
 export const showCreateFolderPopup = async (defaultName = "Untitled folder") =>
   promptDialog({
     title: "New folder",

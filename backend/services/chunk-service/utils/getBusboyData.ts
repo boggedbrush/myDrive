@@ -1,229 +1,120 @@
-import { EventEmitter, Stream } from "stream";
+import { Readable } from "stream";
 import { UserInterface } from "../../../models/user-model";
-import File, {
-  FileInterface,
-  FileMetadateInterface,
-} from "../../../models/file-model";
-import uuid from "uuid";
-import crypto from "crypto";
-import ForbiddenError from "../../../utils/ForbiddenError";
-import env from "../../../enviroment/env";
-import { getStorageActions } from "../actions/helper-actions";
-import getFileSize from "./getFileSize";
-import imageChecker from "../../../utils/imageChecker";
-import videoChecker from "../../../utils/videoChecker";
-import createVideoThumbnail from "./createVideoThumbnail";
-import createThumbnail from "./createImageThumbnail";
 import { RequestTypeFullUser } from "../../../controllers/file-controller";
-import { getFSStoragePath } from "../../../utils/getFSStoragePath";
+import BadRequestError from "../../../utils/BadRequestError";
+import {
+  removeStoredBlob,
+  storeEncryptedUpload,
+  StoredUpload,
+} from "./storeUpload";
 
-// TODO: We should stop using moongoose directly here,
-// Also in our fileDB make sure we are actually using File instead
-// Of just modifying data directly so we get validation
-
-const storageActions = getStorageActions();
-
-type FileInfo = {
-  file: FileInterface;
+type UploadInfo = {
+  stored: StoredUpload;
+  filename: string;
   parent: string;
 };
 
-const processData = (
+/**
+ * Reads a single-file upload (multipart fields "parent" and one file part)
+ * and stores the file encrypted. Fields may come before or after the file.
+ *
+ * Exactly one file is accepted per request (the web client sends one per
+ * request): a request with more than one file part, or none, is rejected
+ * with 400 and nothing it carried is kept. A request that is aborted or
+ * fails midway leaves no blob behind.
+ */
+const uploadFileToStorage = (
   busboy: any,
   user: UserInterface,
   req: RequestTypeFullUser
-) => {
-  const eventEmitter = new EventEmitter();
+) =>
+  new Promise<UploadInfo>((resolve, reject) => {
+    if (!busboy) {
+      reject(new BadRequestError("Expected a multipart upload"));
+      return;
+    }
 
-  try {
-    let parent = "";
-    let size = 0;
+    let parent = "/";
+    let filename = "";
+    let extraFiles = false;
+    let parsed = false;
+    let failed = false;
+    let upload: ReturnType<typeof storeEncryptedUpload> | null = null;
 
-    const handleFinish = async (
-      filename: string,
-      metadata: FileMetadateInterface
-    ) => {
-      const date = new Date();
-
-      let length = 0;
-
-      if (env.dbType === "fs" && metadata.filePath) {
-        length = (await getFileSize(metadata.filePath)) as number;
-      } else {
-        // TODO: Fix this we should be using the encrypted file size
-        length = metadata.size;
-      }
-
-      const videoCheck = videoChecker(filename);
-
-      const currentFile = new File({
-        filename,
-        uploadDate: date.toISOString(),
-        length,
-        metadata: {
-          ...metadata,
-          isVideo: videoCheck,
-        },
-      });
-
-      await currentFile.save();
-
-      const imageCheck = imageChecker(currentFile.filename);
-
-      if (videoCheck && env.videoThumbnailsEnabled) {
-        const updatedFile = await createVideoThumbnail(
-          currentFile,
-          filename,
-          user
+    const fail = async (e: Error) => {
+      if (failed) return;
+      failed = true;
+      if (upload) {
+        upload.abort(e);
+        await upload.promise.then(
+          (stored) => removeStoredBlob(stored.metadata),
+          () => {}
         );
-        return updatedFile;
-      } else if (currentFile.length < 15728640 && imageCheck) {
-        const updatedFile = await createThumbnail(currentFile, filename, user);
-        return updatedFile;
-      } else {
-        return currentFile;
       }
+      reject(e);
     };
 
-    const uploadFile = (filename: string, fileStream: Stream) => {
-      return new Promise<{ filename: string; metadata: FileMetadateInterface }>(
-        (resolve, reject) => {
-          const randomFilenameID = uuid.v4();
-
-          const password = user.getEncryptionKey();
-
-          if (!password) throw new ForbiddenError("Invalid Encryption Key");
-
-          const initVect = crypto.randomBytes(16);
-
-          const CIPHER_KEY = crypto
-            .createHash("sha256")
-            .update(password)
-            .digest();
-
-          const cipher = crypto.createCipheriv("aes256", CIPHER_KEY, initVect);
-
-          const metadata = {
-            owner: user._id.toString(),
-            parent: "/",
-            parentList: ["/"].toString(),
-            hasThumbnail: false,
-            thumbnailID: "",
-            isVideo: false,
-            size,
-            IV: initVect,
-            processingFile: true,
-          } as FileMetadateInterface;
-
-          if (env.dbType === "fs") {
-            metadata.filePath = getFSStoragePath() + randomFilenameID;
-          } else {
-            metadata.s3ID = randomFilenameID;
-          }
-
-          const { writeStream, emitter } = storageActions.createWriteStream(
-            metadata,
-            fileStream.pipe(cipher),
-            randomFilenameID
-          );
-
-          writeStream.on("error", (e: Error) => {
-            reject(e);
-          });
-
-          cipher.on("error", (e: Error) => {
-            reject(e);
-          });
-
-          fileStream.on("error", (e: Error) => {
-            reject(e);
-          });
-
-          if (emitter) {
-            emitter.on("finish", () => {
-              resolve({ filename, metadata });
-            });
-            emitter.on("error", (e: Error) => {
-              reject(e);
-            });
-          } else {
-            writeStream.on("finish", () => {
-              resolve({ filename, metadata });
-            });
-          }
-
-          cipher.pipe(writeStream);
-        }
-      );
-    };
-
-    const processFile = async (filename: string, fileStream: Stream) => {
+    const finish = async () => {
+      if (failed) return;
+      if (!upload) {
+        fail(new BadRequestError("No file in the upload"));
+        return;
+      }
+      let stored: StoredUpload;
       try {
-        const { filename: newFilename, metadata } = await uploadFile(
-          filename,
-          fileStream
-        );
-        const file = await handleFinish(newFilename, metadata);
-        eventEmitter.emit("finish", {
-          file,
-          parent,
-        });
+        stored = await upload.promise;
       } catch (e) {
-        eventEmitter.emit("error", e);
+        fail(e as Error);
+        return;
       }
+      if (failed) return;
+      if (extraFiles) {
+        await removeStoredBlob(stored.metadata);
+        failed = true;
+        reject(new BadRequestError("Upload one file per request"));
+        return;
+      }
+      resolve({ stored, filename, parent });
     };
 
-    busboy.on("field", (field: any, val: any) => {
-      if (field === "parent") {
+    busboy.on("field", (field: string, val: string) => {
+      if (field === "parent" && typeof val === "string" && val) {
         parent = val;
-      } else if (field === "size") {
-        size = +val;
       }
     });
 
     busboy.on(
       "file",
-      (
-        _: string,
-        file: Stream,
-        filedata: {
-          filename: string;
+      (_: string, fileStream: Readable, info: { filename: string }) => {
+        if (upload || failed) {
+          extraFiles = true;
+          fileStream.resume();
+          return;
         }
-      ) => {
-        processFile(filedata.filename, file);
+        filename = info.filename;
+        try {
+          upload = storeEncryptedUpload(user, fileStream);
+          upload.promise.catch(fail);
+        } catch (e) {
+          fileStream.resume();
+          fail(e as Error);
+        }
       }
     );
 
-    busboy.on("error", (e: Error) => {
-      eventEmitter.emit("error", e);
+    busboy.on("close", () => {
+      parsed = true;
+      finish();
     });
 
-    req.on("error", (e: Error) => {
-      eventEmitter.emit("error", e);
+    busboy.on("error", (e: Error) => fail(e));
+    req.on("error", (e: Error) => fail(e));
+    req.on("close", () => {
+      // The client went away before the whole body arrived.
+      if (!parsed && !req.complete) fail(new Error("Upload aborted"));
     });
 
     req.pipe(busboy);
-  } catch (e) {
-    eventEmitter.emit("error", e);
-  }
-
-  return eventEmitter;
-};
-
-const uploadFileToStorage = (
-  busboy: any,
-  user: UserInterface,
-  req: RequestTypeFullUser
-) => {
-  return new Promise<FileInfo>((resolve, reject) => {
-    const eventEmitter = processData(busboy, user, req);
-    eventEmitter.on("finish", (data) => {
-      resolve(data);
-    });
-    eventEmitter.on("error", (e) => {
-      reject(e);
-    });
   });
-};
 
 export default uploadFileToStorage;

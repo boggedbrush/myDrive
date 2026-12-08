@@ -63,7 +63,7 @@ const VerifyEmailPage = () => {
             tone="error"
             icon="error"
             title="We could not verify your email"
-            text="This verification link is invalid or has expired. Sign in and resend the verification email from Settings."
+            text="This verification link is invalid, has expired or was already used. Sign in and, if your email is not verified yet, resend the verification email from Settings."
           >
             <Button onClick={() => navigate("/")}>Back to sign in</Button>
           </AuthStatus>

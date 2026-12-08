@@ -75,7 +75,7 @@ const authStreamVideo = async (
 
       if (currentEncryptedToken === encryptedToken) {
         tokenFound = true;
-        removeOldTokens(user._id, currentUUID, time);
+        await removeOldTokens(user._id, currentUUID, time);
         break;
       }
     }

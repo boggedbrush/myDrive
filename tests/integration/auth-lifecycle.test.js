@@ -2,8 +2,9 @@
  * Auth lifecycle on the real app (email verification disabled; the email
  * flows are in auth-email.test.js): account creation, login, the uuid
  * browser-id header, access-token expiry, refresh, rotation and reuse,
- * logout, logout-all, change password, cookie attributes, and the
- * authentication requirement of every route of the real routers.
+ * logout, logout-all, change password, cookie attributes, sessions issued
+ * by myDrive 4.0.x, and the authentication requirement of every route of
+ * the real routers.
  */
 const jwt = require("jsonwebtoken");
 const harness = require("../utils/harness");
@@ -32,6 +33,23 @@ const cookieFor = (res, name) => {
   return `${name}=${encodeURIComponent(c.value)}`;
 };
 const MINUTE = 60 * 1000;
+
+/** A session as myDrive 4.0.x issued it: tokens without a session id. */
+const legacySession = async (u, uuid = "legacy-browser") => {
+  const row = await userRow(u.email);
+  const iv = require("crypto").randomBytes(16);
+  const time = Date.now();
+  const accessToken = jwt.sign({ user: { _id: u.id, email: u.email }, iv }, ctx.env.passwordAccess, { expiresIn: String(21 * MINUTE) });
+  const refreshToken = jwt.sign({ _id: u.id, iv, time }, ctx.env.passwordRefresh, { expiresIn: String(30 * 24 * 60 * MINUTE) });
+  await ctx.collections.users.updateOne(
+    { _id: row._id },
+    { $push: { tokens: { token: storedTokenFor(refreshToken, userDataKey(row, process.env.KEY)), uuid, time } } }
+  );
+  return {
+    access: `access-token=${accessToken}`,
+    refresh: `refresh-token=${refreshToken}`,
+  };
+};
 
 describe("account creation", () => {
   test("creates the user, its key material and a first session", async () => {
@@ -109,22 +127,27 @@ describe("login and cookies", () => {
     expect(cookies["access-token"].raw).not.toMatch(/;\s*Secure/i);
 
     const access = jwtPayload(cookies["access-token"].value);
-    expect(Object.keys(access).sort()).toEqual(["exp", "iat", "iv", "user"]);
+    expect(Object.keys(access).sort()).toEqual(["exp", "iat", "iv", "sid", "user"]);
     expect(access.user).toEqual({ _id: u.id, email: u.email });
     expect(access.exp - access.iat).toBe(21 * 60);
+    expect(access.sid).toMatch(/^[0-9a-f]{32}$/);
     const refreshPayload = jwtPayload(cookies["refresh-token"].value);
-    expect(Object.keys(refreshPayload).sort()).toEqual(["_id", "exp", "iat", "iv", "time"]);
+    expect(Object.keys(refreshPayload).sort()).toEqual(["_id", "exp", "iat", "iv", "sid", "time"]);
     expect(refreshPayload.exp - refreshPayload.iat).toBe(30 * 24 * 60 * 60 + 60);
+    expect(refreshPayload.sid).toBe(access.sid);
+    const row = await userRow(u.email);
+    expect(row.tokens[row.tokens.length - 1].sid).toBe(access.sid);
   });
 
-  test("wrong password and unknown email are 401 with distinguishable messages", async () => {
+  test("wrong password and unknown email get the same 401 answer", async () => {
     const u = await harness.createUser();
     const wrong = await request().post("/user-service/login").send({ email: u.email, password: "wrong-pass" });
     expect(wrong.status).toBe(401);
-    expect(wrong.text).toBe("Incorrect password");
+    expect(wrong.text).toBe("Incorrect email or password");
     const unknown = await request().post("/user-service/login").send({ email: "nobody@example.com", password: "wrong-pass" });
     expect(unknown.status).toBe(401);
-    expect(unknown.text).toBe("User not found");
+    expect(unknown.text).toBe(wrong.text);
+    expect(Object.keys(unknown.headers).sort()).toEqual(Object.keys(wrong.headers).sort());
     // No cookies on failure.
     expect(wrong.headers["set-cookie"]).toBeUndefined();
   });
@@ -178,21 +201,55 @@ describe("access-token expiry and refresh", () => {
     expect(res.text).toBe("Error Refreshing Token");
   });
 
-  test("current behaviour: refresh issues a new refresh token and the old one stays valid (reusable)", async () => {
+  test("refresh continues the session; the exchanged token is accepted for a minute, then reuse ends the session", async () => {
+    const t0 = Date.now();
+    harness.useFakeDate(t0);
     const u = await harness.createUser({ uuid: "rot" });
+    const sid = jwtPayload(parseSetCookies(u.res)["access-token"].value).sid;
     const first = cookieFor(u.res, "refresh-token");
     const r1 = await refresh(first, "rot");
     expect(r1.status).toBe(201);
     const second = cookieFor(r1, "refresh-token");
     expect(second).not.toBe(first);
-    // Both the presented and the new token are accepted afterwards.
+    expect(jwtPayload(parseSetCookies(r1)["access-token"].value).sid).toBe(sid);
+    let row = await userRow(u.email);
+    expect(row.tokens).toHaveLength(2);
+    expect(row.tokens[0].rotatedAt).toEqual(expect.any(Number));
+    expect(row.tokens[1].rotatedAt).toBeUndefined();
+
+    // Concurrent refreshes from several requests: the exchanged token still
+    // works for a short while.
     expect((await refresh(first, "rot")).status).toBe(201);
-    expect((await refresh(second, "rot")).status).toBe(201);
-    const row = await userRow(u.email);
-    expect(row.tokens).toHaveLength(4);
+    jest.useRealTimers();
+
+    // Later, presenting it again means it was copied: the session ends.
+    harness.useFakeDate(t0 + 2 * MINUTE);
+    const reuse = await refresh(first, "rot");
+    expect(reuse.status).toBe(401);
+    row = await userRow(u.email);
+    expect(row.tokens.filter((t) => t.sid === sid)).toEqual([]);
+    expect((await refresh(second, "rot")).status).toBe(401);
+    expect((await me(cookieHeader(r1))).status).toBe(401);
   });
 
-  test("current behaviour: refreshing prunes sessions of the same uuid older than an hour before the presented one", async () => {
+  test("rotated tokens of a session are pruned once their grace period is over", async () => {
+    const t0 = Date.now();
+    harness.useFakeDate(t0);
+    const u = await harness.createUser({ uuid: "chain" });
+    let cookie = cookieFor(u.res, "refresh-token");
+    for (let i = 1; i <= 4; i++) {
+      jest.useRealTimers();
+      harness.useFakeDate(t0 + i * 20 * MINUTE);
+      const res = await refresh(cookie, "chain");
+      expect(res.status).toBe(201);
+      cookie = cookieFor(res, "refresh-token");
+    }
+    const row = await userRow(u.email);
+    // The live token and the one exchanged last (kept to detect its reuse).
+    expect(row.tokens).toHaveLength(2);
+  });
+
+  test("refreshing prunes sessions of the same uuid older than an hour before the presented one", async () => {
     const t0 = Date.now();
     harness.useFakeDate(t0);
     const u = await harness.createUser({ uuid: "prune" });
@@ -204,18 +261,16 @@ describe("access-token expiry and refresh", () => {
     expect((await userRow(u.email)).tokens).toHaveLength(3);
     const res = await refresh(cookieFor(later.res, "refresh-token"), "prune");
     expect(res.status).toBe(201);
-    // Pruning runs after the response (not awaited by the server).
-    const row = await harness.waitFor(async () => {
-      const r = await userRow(u.email);
-      return r.tokens.length === 3 ? r : null;
-    });
+    // Pruning is done before the response.
+    const row = await userRow(u.email);
+    expect(row.tokens).toHaveLength(3);
     expect(row.tokens.map((t) => t.uuid).sort()).toEqual(["other-device", "prune", "prune"]);
     // The pruned first session no longer refreshes; the other device does.
     expect((await refresh(cookieFor(u.res, "refresh-token"), "prune")).status).toBe(401);
     expect((await refresh(cookieFor(other.res, "refresh-token"), "other-device")).status).toBe(201);
   });
 
-  test("current behaviour: without a uuid header nothing is ever pruned", async () => {
+  test("without a uuid header nothing is pruned by uuid", async () => {
     const t0 = Date.now();
     harness.useFakeDate(t0);
     const u = await harness.createUser();
@@ -246,12 +301,32 @@ describe("logout and logout-all", () => {
     expect((await userRow(u.email)).tokens.map((t) => t.uuid)).toEqual(["b", "b"]);
   });
 
-  test("current behaviour: the access token keeps working after logout until it expires", async () => {
-    const u = await harness.createUser();
+  test("logout ends the session's access token at once; other sessions keep working", async () => {
+    const u = await harness.createUser({ uuid: "a" });
+    const other = await harness.login({ email: u.email, password: u.password, uuid: "b" });
     await request().post("/user-service/logout").set("Cookie", u.cookie);
-    expect((await me(u.cookie)).status).toBe(200);
-    harness.useFakeDate(Date.now() + 22 * MINUTE);
     expect((await me(u.cookie)).status).toBe(401);
+    expect((await request().get("/file-service/list").set("Cookie", u.cookie)).status).toBe(401);
+    expect((await uploadFile(u.cookie, { name: "late.txt", data: Buffer.from("x") })).status).toBe(401);
+    expect((await me(other.cookie)).status).toBe(200);
+  });
+
+  test("logout also ends the access tokens refreshed in the session and its video token", async () => {
+    const u = await harness.createUser({ uuid: "a" });
+    const refreshed = await refresh(cookieFor(u.res, "refresh-token"), "a");
+    const cookie = cookieHeader(refreshed);
+    const video = await request().get("/file-service/download/access-token-stream-video").set("Cookie", cookie).set("uuid", "a");
+    const up = await uploadFile(cookie, { name: "v.mp4", data: Buffer.alloc(64, 1) });
+    const stream = () => getBinary(`/file-service/stream-video/${up.body._id}`, cookieHeader(video)).set("Range", "bytes=0-15");
+    expect((await stream()).status).toBe(206);
+    // Logging out with the original access cookie and the new refresh cookie.
+    const res = await request().post("/user-service/logout").set("Cookie", `${u.cookie.split(";")[0]}; ${cookieFor(refreshed, "refresh-token")}`);
+    expect(res.status).toBe(200);
+    expect((await me(cookie)).status).toBe(401);
+    expect((await stream()).status).toBe(401);
+    const row = await userRow(u.email);
+    expect(row.tokens).toEqual([]);
+    expect(row.tempTokens).toEqual([]);
   });
 
   test("logout without an access token is a 401 that also clears cookies", async () => {
@@ -260,7 +335,7 @@ describe("logout and logout-all", () => {
     expect(Object.keys(parseSetCookies(res)).sort()).toEqual(["access-token", "refresh-token"]);
   });
 
-  test("logout-all revokes every refresh and video token; access tokens stay valid until expiry", async () => {
+  test("logout-all revokes every refresh, video and access token at once", async () => {
     const u = await harness.createUser({ uuid: "a" });
     const other = await harness.login({ email: u.email, password: u.password, uuid: "b" });
     const video = await request()
@@ -283,9 +358,12 @@ describe("logout and logout-all", () => {
     expect(
       (await getBinary(`/file-service/stream-video/${up.body._id}`, videoCookie).set("Range", "bytes=0-15")).status
     ).toBe(401);
-    // Stateless access tokens are not revoked.
-    expect((await me(other.cookie)).status).toBe(200);
-    expect((await me(u.cookie)).status).toBe(200);
+    expect((await me(other.cookie)).status).toBe(401);
+    expect((await me(u.cookie)).status).toBe(401);
+    expect(row.tokensValidAfter).toEqual(expect.any(Number));
+    // Signing in again works.
+    const again = await harness.login({ email: u.email, password: u.password });
+    expect((await me(again.cookie)).status).toBe(200);
   });
 });
 
@@ -314,8 +392,9 @@ describe("change password", () => {
     expect(after.tokens.map((t) => t.uuid)).toEqual(["a"]);
 
     expect((await refresh(other.cookie, "b")).status).toBe(401);
-    // Old access tokens are not revoked.
-    expect((await me(other.cookie)).status).toBe(200);
+    expect((await me(other.cookie)).status).toBe(401);
+    expect((await me(u.cookie)).status).toBe(401);
+    expect((await me(cookieHeader(res))).status).toBe(200);
 
     const download = await getBinary(`/file-service/download/${up.body._id}`, cookieHeader(res));
     expect(download.body.equals(data)).toBe(true);
@@ -335,6 +414,57 @@ describe("change password", () => {
     const after = await userRow(u.email);
     expect(after.password).toBe(before.password);
     expect(after.tokens).toHaveLength(1);
+  });
+});
+
+describe("sessions issued by myDrive 4.0.x (tokens without a session id)", () => {
+  test("their access token keeps working after the upgrade", async () => {
+    const u = await harness.createUser();
+    const legacy = await legacySession(u);
+    expect((await me(legacy.access)).status).toBe(200);
+  });
+
+  test("their refresh token is exchanged for a pair with a session id, and is then single-use", async () => {
+    const t0 = Date.now();
+    harness.useFakeDate(t0);
+    const u = await harness.createUser();
+    const legacy = await legacySession(u, "legacy");
+    const res = await refresh(legacy.refresh, "legacy");
+    expect(res.status).toBe(201);
+    const sid = jwtPayload(parseSetCookies(res)["access-token"].value).sid;
+    expect(sid).toMatch(/^[0-9a-f]{32}$/);
+    expect((await me(cookieHeader(res))).status).toBe(200);
+    const row = await userRow(u.email);
+    expect(row.tokens.filter((t) => t.sid === sid)).toHaveLength(2);
+    jest.useRealTimers();
+    harness.useFakeDate(t0 + 2 * MINUTE);
+    expect((await refresh(legacy.refresh, "legacy")).status).toBe(401);
+    expect((await me(cookieHeader(res))).status).toBe(401);
+  });
+
+  test("logout-all and a password change refuse their access tokens at once", async () => {
+    const u = await harness.createUser();
+    const legacy = await legacySession(u);
+    await request().post("/user-service/logout-all").set("Cookie", u.cookie);
+    expect((await me(legacy.access)).status).toBe(401);
+
+    const v = await harness.createUser();
+    const legacyV = await legacySession(v);
+    const change = await request()
+      .patch("/user-service/change-password")
+      .set("Cookie", v.cookie)
+      .send({ oldPassword: v.password, newPassword: "brand-new-pass" });
+    expect(change.status).toBe(200);
+    expect((await me(legacyV.access)).status).toBe(401);
+  });
+
+  test("a single logout removes their refresh token", async () => {
+    const u = await harness.createUser();
+    const legacy = await legacySession(u, "legacy");
+    const res = await request().post("/user-service/logout").set("Cookie", `${legacy.access}; ${legacy.refresh}`);
+    expect(res.status).toBe(200);
+    expect((await refresh(legacy.refresh, "legacy")).status).toBe(401);
+    expect((await me(u.cookie)).status).toBe(200);
   });
 });
 
@@ -407,7 +537,6 @@ describe("route authentication table (real routers)", () => {
     "PATCH /file-service/restore": "access",
     "PATCH /file-service/restore-multi": "access",
     "PATCH /file-service/remove-link/:id": "access",
-    "DELETE /file-service/remove/token-video/:id": "access",
     "DELETE /file-service/remove": "access",
     "DELETE /file-service/remove-multi": "access",
     "POST /file-service/upload": "access",
@@ -420,7 +549,7 @@ describe("route authentication table (real routers)", () => {
     "PATCH /folder-service/trash": "access",
     "PATCH /folder-service/restore": "access",
     "DELETE /folder-service/remove": "access",
-    "DELETE /folder-service/remove-all": "access",
+    "DELETE /folder-service/empty-trash": "access",
     "POST /folder-service/create": "access",
     "POST /folder-service/upload": "access",
   };
@@ -474,10 +603,10 @@ describe("route authentication table (real routers)", () => {
   });
 });
 
-describe("broken route kept for the record", () => {
-  test("current behaviour: DELETE /file-service/remove/token-video/:id always fails with 500", async () => {
+describe("removed routes", () => {
+  test("DELETE /file-service/remove/token-video/:id no longer exists", async () => {
     const u = await harness.createUser();
     const res = await request().delete(`/file-service/remove/token-video/${"5f7e5d8d1f962d5a0f5e8a9e"}`).set("Cookie", u.cookie);
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(404);
   });
 });

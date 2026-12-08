@@ -6,6 +6,9 @@ import jwt from "jsonwebtoken";
 import env from "../enviroment/env";
 import NotAuthorizedError from "../utils/NotAuthorizedError";
 
+/** A new session id (see middleware/utils/session.ts). */
+const newSessionID = () => crypto.randomBytes(16).toString("hex");
+
 const userSchema = new mongoose.Schema(
   {
     email: {
@@ -50,6 +53,11 @@ const userSchema = new mongoose.Schema(
           type: Number,
           required: true,
         },
+        // Session id (see middleware/utils/session.ts). Absent on entries
+        // written by myDrive 4.0.x.
+        sid: String,
+        // When this refresh token was exchanged for a new one.
+        rotatedAt: Number,
       },
     ],
     tempTokens: [
@@ -66,6 +74,7 @@ const userSchema = new mongoose.Schema(
           type: Number,
           required: true,
         },
+        sid: String,
       },
     ],
     privateKey: {
@@ -84,6 +93,9 @@ const userSchema = new mongoose.Schema(
       type: String,
     },
     passwordLastModified: Number,
+    // Access tokens without a session id issued before this time (ms) are
+    // refused. Set by logout-all, password change and password reset.
+    tokensValidAfter: Number,
   },
   {
     timestamps: true,
@@ -103,6 +115,7 @@ export interface UserInterface extends Document {
   emailToken?: string;
   passwordResetToken?: string;
   passwordLastModified?: number;
+  tokensValidAfter?: number;
 
   getEncryptionKey: () => Buffer | undefined;
   generateTempAuthToken: () => Promise<any>;
@@ -110,9 +123,13 @@ export interface UserInterface extends Document {
   decryptToken: (encryptedToken: any, key: any, publicKey: any) => any;
   findByCreds: (email: string, password: string) => Promise<UserInterface>;
   generateAuthToken: (
-    uuid: string | undefined
-  ) => Promise<{ accessToken: string; refreshToken: string }>;
-  generateAuthTokenStreamVideo: (uuid: string | undefined) => Promise<string>;
+    uuid: string | undefined,
+    sid?: string
+  ) => Promise<{ accessToken: string; refreshToken: string; sid: string }>;
+  generateAuthTokenStreamVideo: (
+    uuid: string | undefined,
+    sid?: string
+  ) => Promise<string>;
   generateEncryptionKeys: () => Promise<void>;
   changeEncryptionKey: (randomKey: Buffer) => Promise<void>;
   generateEmailVerifyToken: () => Promise<string>;
@@ -134,17 +151,20 @@ userSchema.pre("save", async function (this: any, next: any) {
   next();
 });
 
+// Compared against when the email is unknown, so that an unknown email
+// takes as long as a wrong password and gets the same answer.
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString("hex"), 8);
+
 userSchema.statics.findByCreds = async (email: string, password: string) => {
   const user = await User.findOne({ email });
 
-  if (!user) {
-    throw new NotAuthorizedError("User not found");
-  }
+  const isMatch = await bcrypt.compare(
+    password,
+    user ? user.password : DUMMY_PASSWORD_HASH
+  );
 
-  const isMatch = await bcrypt.compare(password, user.password);
-
-  if (!isMatch) {
-    throw new NotAuthorizedError("Incorrect password");
+  if (!user || !isMatch) {
+    throw new NotAuthorizedError("Incorrect email or password");
   }
 
   return user;
@@ -160,6 +180,9 @@ userSchema.methods.toJSON = function () {
   delete userObject.tempTokens;
   delete userObject.privateKey;
   delete userObject.publicKey;
+  delete userObject.emailToken;
+  delete userObject.passwordResetToken;
+  delete userObject.tokensValidAfter;
 
   if (env.emailVerification !== "true") {
     delete userObject.emailVerified;
@@ -171,7 +194,8 @@ userSchema.methods.toJSON = function () {
 };
 
 userSchema.methods.generateAuthTokenStreamVideo = async function (
-  uuid: string | undefined
+  uuid: string | undefined,
+  sid?: string
 ) {
   const iv = crypto.randomBytes(16);
 
@@ -198,14 +222,23 @@ userSchema.methods.generateAuthTokenStreamVideo = async function (
 
   await User.updateOne(
     { _id: user._id },
-    { $push: { tempTokens: { token: encryptedToken, uuid, time } } }
+    {
+      $push: {
+        tempTokens: { token: encryptedToken, uuid, time, ...(sid ? { sid } : {}) },
+      },
+    }
   );
 
   return accessTokenStreamVideo;
 };
 
+/**
+ * Issues an access and a refresh token for session `sid` (a new session
+ * when not given) and stores the encrypted refresh token.
+ */
 userSchema.methods.generateAuthToken = async function (
-  uuid: string | undefined
+  uuid: string | undefined,
+  sid: string = newSessionID()
 ) {
   const iv = crypto.randomBytes(16);
 
@@ -220,11 +253,11 @@ userSchema.methods.generateAuthToken = async function (
     email: user.email,
   };
 
-  let accessToken = jwt.sign({ user: userObj, iv }, env.passwordAccess!, {
+  let accessToken = jwt.sign({ user: userObj, iv, sid }, env.passwordAccess!, {
     expiresIn: maxAgeAccess.toString(),
   });
   let refreshToken = jwt.sign(
-    { _id: user._id.toString(), iv, time },
+    { _id: user._id.toString(), iv, time, sid },
     env.passwordRefresh!,
     { expiresIn: maxAgeRefresh.toString() }
   );
@@ -237,10 +270,10 @@ userSchema.methods.generateAuthToken = async function (
 
   await User.updateOne(
     { _id: user._id },
-    { $push: { tokens: { token: encryptedToken, uuid, time } } }
+    { $push: { tokens: { token: encryptedToken, uuid, time, sid } } }
   );
 
-  return { accessToken, refreshToken };
+  return { accessToken, refreshToken, sid };
 };
 
 userSchema.methods.encryptToken = function (

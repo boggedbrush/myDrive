@@ -39,7 +39,7 @@ const createVideoThumbnail = (
   filename: string,
   user: UserInterface
 ) => {
-  return new Promise<FileInterface>((resolve, reject) => {
+  return new Promise<FileInterface>((resolve) => {
     try {
       const password = user.getEncryptionKey();
 
@@ -105,10 +105,13 @@ const createVideoThumbnail = (
 
           await thumbnailModel.save();
           if (!file._id) {
-            return reject();
+            return resolve(file);
           }
           const updateFileResponse = await File.updateOne(
-            { _id: new ObjectId(file._id), "metadata.owner": user._id },
+            {
+              _id: new ObjectId(file._id),
+              "metadata.owner": user._id.toString(),
+            },
             {
               $set: {
                 "metadata.hasThumbnail": true,
@@ -118,17 +121,15 @@ const createVideoThumbnail = (
             }
           );
           if (updateFileResponse.modifiedCount === 0) {
-            return reject();
+            return resolve(file);
           }
 
-          const updatedFile = await File.findById({
+          const updatedFile = await File.findOne({
             _id: new ObjectId(file._id),
-            "metadata.owner": user._id,
+            "metadata.owner": user._id.toString(),
           });
 
-          if (!updatedFile) return reject();
-
-          resolve(updatedFile?.toObject());
+          resolve(updatedFile || file);
         } catch (e) {
           console.log("thumbnail error", e);
           resolve(file);

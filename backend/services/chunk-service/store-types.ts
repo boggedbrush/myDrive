@@ -13,4 +13,6 @@ export interface IStorageActions {
     params: GenericParams
   ): NodeJS.ReadableStream | internal.Readable;
   removeChunks(params: GenericParams): Promise<void>;
+  exists(params: GenericParams): Promise<boolean>;
+  getPrevIV(params: GenericParams, start: number): Promise<Buffer>;
 }

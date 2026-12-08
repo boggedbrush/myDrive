@@ -1,6 +1,6 @@
-import { EventEmitter } from "stream";
+import { Response } from "express";
+import { Readable, Transform, TransformCallback } from "stream";
 import { UserInterface } from "../../../models/user-model";
-import e, { Response } from "express";
 import ForbiddenError from "../../../utils/ForbiddenError";
 import NotFoundError from "../../../utils/NotFoundError";
 import crypto from "crypto";
@@ -8,208 +8,169 @@ import { createGenericParams } from "./storageHelper";
 import { getStorageActions } from "../actions/helper-actions";
 import FileDB from "../../../db/mongoDB/fileDB";
 import { FileInterface } from "../../../models/file-model";
-import NotAuthorizedError from "../../../utils/NotAuthorizedError";
-import sanitizeFilename from "../../../utils/sanitizeFilename";
+import { attachmentDisposition } from "../../../utils/sanitizeFilename";
 
 const fileDB = new FileDB();
 
 const storageActions = getStorageActions();
 
-const activeStreams = new Map<
-  string,
-  {
-    readStream: NodeJS.ReadableStream;
-    decipherStream: NodeJS.ReadableStream;
-    file: FileInterface;
+const BLOCK = 16;
+
+const cipherKey = (password: Buffer) =>
+  crypto.createHash("sha256").update(password).digest();
+
+/**
+ * Passes through `length` bytes after skipping the first `skip` bytes, and
+ * ends the stream once they are through.
+ */
+class ByteWindow extends Transform {
+  private skip: number;
+  private remaining: number;
+
+  constructor(skip: number, length: number) {
+    super();
+    this.skip = skip;
+    this.remaining = length;
   }
->();
 
-const getFileAndRemoveActiveStream = async (
-  fileID: string,
-  userID: string,
-  isVideoStream: boolean
-) => {
-  const cachedFileData = activeStreams.get(fileID);
-  if (!cachedFileData || !isVideoStream) {
-    const file = await fileDB.getFileInfo(fileID, userID);
-    if (!file) {
-      throw new NotFoundError("File not found");
+  _transform(chunk: Buffer, _: BufferEncoding, callback: TransformCallback) {
+    let data = chunk;
+    if (this.skip > 0) {
+      const skipped = Math.min(this.skip, data.length);
+      data = data.subarray(skipped);
+      this.skip -= skipped;
     }
-    if (file.metadata.owner !== userID) {
-      throw new NotAuthorizedError("Not owner of file");
+    if (this.remaining > 0 && data.length > 0) {
+      const part = data.subarray(0, this.remaining);
+      this.remaining -= part.length;
+      this.push(part);
     }
-    return file;
-  } else {
-    const { file, readStream, decipherStream } = cachedFileData;
-    try {
-      activeStreams.delete(fileID);
-      // @ts-ignore
-      readStream.destroy();
-      // @ts-ignore
-      decipherStream.destroy();
-    } catch (e) {
-      console.log("Error destroying streams", e);
-    }
-    return file;
+    callback();
   }
-};
+}
 
-const proccessData = (
-  res: Response,
-  fileID: string,
-  user: UserInterface,
-  rangeIV?: Buffer,
-  range?: {
-    start: number;
-    end: number;
-    fixedStart: number;
-    fixedEnd: number;
-    skip: number;
-    chunksize: number;
-  }
-) => {
-  const eventEmitter = new EventEmitter();
+/**
+ * Sends the streams' output as the response body. Errors before anything
+ * was written reject (so the caller can still answer with an error status);
+ * errors after that abort the response, so that a client never takes a
+ * truncated body for a complete one. A client that goes away stops the
+ * read from storage.
+ */
+export const sendStream = (res: Response, streams: NodeJS.ReadableStream[]) =>
+  new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const last = streams[streams.length - 1] as Readable;
 
-  const processFile = async () => {
-    try {
-      const currentFile = await getFileAndRemoveActiveStream(
-        fileID,
-        user._id.toString(),
-        !!range
-      );
-
-      if (!currentFile) throw new NotFoundError("Download File Not Found");
-
-      const password = user.getEncryptionKey();
-
-      if (!password) throw new ForbiddenError("Invalid Encryption Key");
-
-      const IV = rangeIV || currentFile.metadata.IV;
-
-      const readStreamParams = createGenericParams({
-        filePath: currentFile.metadata.filePath,
-        Key: currentFile.metadata.s3ID,
-      });
-
-      let readStream: NodeJS.ReadableStream;
-
-      if (range) {
-        readStream = storageActions.createReadStreamWithRange(
-          readStreamParams,
-          range.fixedStart,
-          range.fixedEnd
-        );
+    const fail = (e: Error) => {
+      if (settled) return;
+      settled = true;
+      for (const stream of streams) {
+        (stream as Readable).unpipe?.();
+        (stream as Readable).destroy?.();
+      }
+      if (res.headersSent) {
+        res.destroy(e);
+        resolve();
       } else {
-        readStream = storageActions.createReadStream(readStreamParams);
+        reject(e);
       }
+    };
 
-      const CIPHER_KEY = crypto.createHash("sha256").update(password).digest();
-
-      const decipher = crypto.createDecipheriv("aes256", CIPHER_KEY, IV);
-
-      if (range) {
-        decipher.setAutoPadding(false);
-      }
-
-      decipher.on("error", (e: Error) => {
-        eventEmitter.emit("error", e);
-      });
-
-      readStream.on("error", (e: Error) => {
-        eventEmitter.emit("error", e);
-      });
-
-      if (!!range) {
-        activeStreams.set(fileID, {
-          readStream,
-          decipherStream: decipher,
-          file: currentFile,
-        });
-      }
-
-      res.on("error", (e: Error) => {
-        eventEmitter.emit("error", e);
-      });
-
-      if (!range) {
-        const sanatizedFilename = sanitizeFilename(currentFile.filename);
-        const encodedFilename = encodeURIComponent(sanatizedFilename);
-        res.set("Content-Type", "binary/octet-stream");
-        res.set(
-          "Content-Disposition",
-          `attachment; filename="${sanatizedFilename}"; filename*=UTF-8''${encodedFilename}`
-        );
-        res.set("Content-Length", currentFile.metadata.size.toString());
-      }
-
-      if (range) {
-        let bytesSent = 0;
-
-        decipher.on("data", (data: Buffer) => {
-          if (bytesSent === 0 && range.skip > 0) {
-            const neededData = data.slice(range.skip, data.length);
-            res.write(neededData);
-            bytesSent += neededData.length;
-          } else if (bytesSent + data.length > range.chunksize) {
-            const currentDataLength = bytesSent + data.length;
-            const difference = currentDataLength - range.chunksize;
-            const neededData = data.slice(0, data.length - difference);
-            res.write(neededData);
-            bytesSent += neededData.length;
-          } else {
-            res.write(data);
-            bytesSent += data.length;
-          }
-        });
-
-        decipher.on("finish", () => {
-          res.end();
-
-          eventEmitter.emit("finish");
-        });
-
-        readStream.pipe(decipher);
-      } else {
-        readStream
-          .pipe(decipher)
-          .pipe(res)
-          .on("finish", () => {
-            eventEmitter.emit("finish");
-          });
-      }
-    } catch (e) {
-      eventEmitter.emit("error", e);
+    for (const stream of streams) stream.on("error", fail);
+    for (let i = 0; i < streams.length - 1; i++) {
+      streams[i].pipe(streams[i + 1] as unknown as NodeJS.WritableStream);
     }
-  };
 
-  processFile();
-
-  return eventEmitter;
-};
-
-const getFileData = (
-  res: Response,
-  fileID: string,
-  user: UserInterface,
-  rangeIV?: Buffer,
-  range?: {
-    start: number;
-    end: number;
-    fixedStart: number;
-    fixedEnd: number;
-    skip: number;
-    chunksize: number;
-  }
-) => {
-  return new Promise((resolve, reject) => {
-    const eventEmitter = proccessData(res, fileID, user, rangeIV, range);
-    eventEmitter.on("finish", (data) => {
-      resolve(data);
+    res.on("close", () => {
+      if (!res.writableFinished && !settled) {
+        settled = true;
+        for (const stream of streams) (stream as Readable).destroy?.();
+        resolve();
+      }
     });
-    eventEmitter.on("error", (e) => {
-      reject(e);
+    res.on("finish", () => {
+      if (settled) return;
+      settled = true;
+      resolve();
     });
+
+    last.pipe(res);
   });
+
+/**
+ * A stream of plaintext bytes start..end (inclusive) of a stored file.
+ *
+ * Files are AES-256-CBC encrypted as a whole, so the read starts at the
+ * cipher block holding `start`, uses the stored block before it as the IV
+ * (or the file's IV for the first block), decrypts whole blocks without
+ * padding removal and cuts the requested bytes out of the result.
+ */
+export const createPlaintextRangeStreams = async (
+  file: FileInterface,
+  password: Buffer,
+  start: number,
+  end: number
+) => {
+  const params = createGenericParams({
+    filePath: file.metadata.filePath,
+    Key: file.metadata.s3ID,
+  });
+
+  const alignedStart = start - (start % BLOCK);
+  const alignedEnd = end - (end % BLOCK) + BLOCK - 1;
+
+  const iv =
+    alignedStart === 0
+      ? file.metadata.IV
+      : await storageActions.getPrevIV(params, alignedStart - BLOCK);
+
+  const readStream = storageActions.createReadStreamWithRange(
+    params,
+    alignedStart,
+    alignedEnd
+  );
+  const decipher = crypto.createDecipheriv("aes256", cipherKey(password), iv);
+  decipher.setAutoPadding(false);
+
+  return [
+    readStream,
+    decipher,
+    new ByteWindow(start - alignedStart, end - start + 1),
+  ] as NodeJS.ReadableStream[];
+};
+
+/** Sends the whole decrypted file as a download. */
+const getFileData = async (
+  res: Response,
+  fileID: string,
+  user: UserInterface
+) => {
+  const currentFile = await fileDB.getFileInfo(fileID, user._id.toString());
+
+  if (!currentFile) throw new NotFoundError("File not found");
+
+  const password = user.getEncryptionKey();
+
+  if (!password) throw new ForbiddenError("Invalid Encryption Key");
+
+  const readStreamParams = createGenericParams({
+    filePath: currentFile.metadata.filePath,
+    Key: currentFile.metadata.s3ID,
+  });
+
+  const readStream = storageActions.createReadStream(readStreamParams);
+
+  const decipher = crypto.createDecipheriv(
+    "aes256",
+    cipherKey(password),
+    currentFile.metadata.IV
+  );
+
+  res.set("Content-Type", "binary/octet-stream");
+  res.set("Content-Disposition", attachmentDisposition(currentFile.filename));
+  res.set("Content-Length", currentFile.metadata.size.toString());
+
+  await sendStream(res, [readStream, decipher]);
 };
 
 export default getFileData;

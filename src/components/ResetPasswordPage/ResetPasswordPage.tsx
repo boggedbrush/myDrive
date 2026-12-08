@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router";
 import { useState } from "react";
 import { resetPasswordAPI } from "../../api/userAPI";
 import { AxiosError } from "axios";
+import { apiErrorMessage } from "../../utils/apiError";
 import { Button, Icon, SnackbarContainer, showSnackbar } from "../ui";
 import { AuthCard, AuthStatus, PasswordField } from "../LoginPage/AuthCard";
 
@@ -52,8 +53,13 @@ const ResetPasswordPage = () => {
         navigate("/");
       }, 1500);
     } catch (e) {
-      if (e instanceof AxiosError && e.response?.status === 401) {
+      if (
+        e instanceof AxiosError &&
+        [401, 403].includes(e.response?.status || 0)
+      ) {
         setError("This reset link has expired or was already used. Request a new one from the sign-in page.");
+      } else if (e instanceof AxiosError && e.response?.status === 429) {
+        setError(apiErrorMessage(e, ""));
       } else {
         setError("Couldn\u2019t reset the password. Try again.");
       }

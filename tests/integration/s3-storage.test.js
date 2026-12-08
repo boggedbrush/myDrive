@@ -112,6 +112,115 @@ describe("ranged reads through S3 (video streaming)", () => {
     expect(res.headers["content-range"]).toBe(`bytes ${start}-${end}/${size}`);
     expect(res.body.equals(data.subarray(start, end + 1))).toBe(true);
   });
+
+  test.each([
+    [1000, 1009],
+    [17, 17],
+    [15, 16],
+  ])("short unaligned bytes=%d-%d is exactly its length", async (start, end) => {
+    const raw = await harness.rawGet(`/file-service/stream-video/${id}`, { Cookie: videoCookie, Range: `bytes=${start}-${end}` });
+    expect(raw.statusLine).toBe("HTTP/1.1 206 Partial Content");
+    expect(raw.headers["content-length"]).toBe(String(end - start + 1));
+    expect(raw.body.equals(data.subarray(start, end + 1))).toBe(true);
+  });
+
+  test("without a Range header the whole file is sent with 200", async () => {
+    const res = await getBinary(`/file-service/stream-video/${id}`, videoCookie);
+    expect(res.status).toBe(200);
+    expect(res.headers["content-length"]).toBe(String(size));
+    expect(res.body.equals(data)).toBe(true);
+  });
+
+  test.each([`bytes=${size}-`, `bytes=${size + 5}-${size + 9}`, "bytes=x-y"])("%s is a 416", async (range) => {
+    const res = await getBinary(`/file-service/stream-video/${id}`, videoCookie).set("Range", range);
+    expect(res.status).toBe(416);
+    expect(res.headers["content-range"]).toBe(`bytes */${size}`);
+  });
+});
+
+describe("failures and cleanup on S3", () => {
+  test("the upload response carries no object key or IV", async () => {
+    const up = await uploadFile(user.cookie, { name: "shape.txt", data: Buffer.from("shape") });
+    expect(up.status).toBe(200);
+    expect(up.body.metadata).not.toHaveProperty("s3ID");
+    expect(up.body.metadata).not.toHaveProperty("IV");
+    expect(up.body.metadata).not.toHaveProperty("filePath");
+  });
+
+  test("a refused upload leaves no object behind", async () => {
+    const before = await s3.listKeys();
+    const nowhere = await uploadFile(user.cookie, { name: "nowhere.txt", data: Buffer.from("x"), parent: "5f7e5d8d1f962d5a0f5e8a9e" });
+    expect(nowhere.status).toBe(404);
+    const two = await request()
+      .post("/file-service/upload")
+      .set("Cookie", user.cookie)
+      .field("parent", "/")
+      .attach("file", Buffer.from("first"), "a.txt")
+      .attach("file", Buffer.from("second"), "b.txt");
+    expect(two.status).toBe(400);
+    await harness.waitFor(async () => (await s3.listKeys()).length === before.length);
+    expect(await s3.listKeys()).toEqual(before);
+  });
+
+  test("a file whose object is missing can still be deleted", async () => {
+    const up = await uploadFile(user.cookie, { name: "gone.txt", data: Buffer.from("gone") });
+    const doc = await fileDoc(up.body._id);
+    await s3.deleteObject(doc.metadata.s3ID);
+    expect(await s3.getObject(doc.metadata.s3ID)).toBeNull();
+    const res = await request().delete("/file-service/remove").set("Cookie", user.cookie).send({ id: up.body._id });
+    expect(res.status).toBe(200);
+    expect(await fileDoc(up.body._id)).toBeNull();
+  });
+
+  test("a file whose thumbnail document and object are missing can still be deleted", async () => {
+    const sharp = require("sharp");
+    const png = await sharp({ create: { width: 50, height: 50, channels: 3, background: "#aa0000" } }).png().toBuffer();
+    const up = await uploadFile(user.cookie, { name: "thumbless.png", data: png });
+    const doc = await fileDoc(up.body._id);
+    expect(doc.metadata.hasThumbnail).toBe(true);
+    const thumbDoc = await ctx.collections.thumbnails.findOne({ _id: new ctx.mongoose.Types.ObjectId(doc.metadata.thumbnailID) });
+    await s3.deleteObject(thumbDoc.s3ID);
+    await ctx.collections.thumbnails.deleteOne({ _id: thumbDoc._id });
+    const res = await request().delete("/file-service/remove").set("Cookie", user.cookie).send({ id: up.body._id });
+    expect(res.status).toBe(200);
+    expect(await s3.getObject(doc.metadata.s3ID)).toBeNull();
+  });
+
+  test("a ZIP with a missing object is a 500, not a truncated archive", async () => {
+    const up = await uploadFile(user.cookie, { name: "zip-gone.txt", data: Buffer.from("gone") });
+    await s3.deleteObject((await fileDoc(up.body._id)).metadata.s3ID);
+    const res = await getBinary(`/folder-service/download-zip?fileIDs[]=${up.body._id}`, user.cookie).timeout(3000);
+    expect(res.status).toBe(500);
+    expect(res.body.toString()).toBe('The stored data of "zip-gone.txt" is missing');
+  });
+
+  test("trash a nested folder, restore it in place, then empty the trash: objects gone, usage drops", async () => {
+    const fresh = await harness.createUser();
+    const top = await createFolder(fresh.cookie, "top");
+    const mid = await createFolder(fresh.cookie, "mid", top._id);
+    const leaf = await createFolder(fresh.cookie, "leaf", mid._id);
+    const a = await uploadFile(fresh.cookie, { name: "a.bin", data: Buffer.alloc(100, 1), parent: mid._id });
+    const b = await uploadFile(fresh.cookie, { name: "b.bin", data: Buffer.alloc(200, 2), parent: leaf._id });
+    await uploadFile(fresh.cookie, { name: "keep.bin", data: Buffer.alloc(50, 3), parent: top._id });
+    const keys = [(await fileDoc(a.body._id)).metadata.s3ID, (await fileDoc(b.body._id)).metadata.s3ID];
+    const usage = async () => (await request().get("/file-service/storage-usage").set("Cookie", fresh.cookie)).body.myDrive;
+    expect(await usage()).toBe(350);
+
+    const patch = (url, body) => request().patch(url).set("Cookie", fresh.cookie).send(body);
+    await patch("/folder-service/trash", { id: mid._id });
+    expect((await fileDoc(b.body._id)).metadata.trashed).toBe(true);
+    await patch("/folder-service/restore", { id: mid._id });
+    const restored = await ctx.collections.folders.findOne({ _id: new ctx.mongoose.Types.ObjectId(mid._id) });
+    expect(restored.parent).toBe(top._id);
+    expect((await fileDoc(b.body._id)).metadata.trashed).toBeNull();
+
+    await patch("/folder-service/trash", { id: mid._id });
+    const empty = await request().delete("/folder-service/empty-trash").set("Cookie", fresh.cookie);
+    expect(empty.status).toBe(200);
+    expect(empty.body).toEqual({ files: 2, folders: 2 });
+    for (const k of keys) expect(await s3.getObject(k)).toBeNull();
+    expect(await usage()).toBe(50);
+  });
 });
 
 describe("thumbnails and deletion on S3", () => {

@@ -11,6 +11,7 @@ import sendPasswordResetEmail from "../../utils/sendPasswordResetEmail";
 import ForbiddenError from "../../utils/ForbiddenError";
 import ConflictError from "../../utils/ConflictError";
 import NotAuthorizedError from "../../utils/NotAuthorizedError";
+import { revokeSession } from "../../middleware/utils/session";
 
 type UserDataType = {
   email: string;
@@ -47,34 +48,52 @@ class UserService {
     return { user, accessToken, refreshToken };
   };
 
-  logout = async (userID: string, refreshToken: string) => {
+  /**
+   * Ends the current session: the presented refresh token, every token of
+   * its session (sid from the access token or the refresh entry), and the
+   * video tokens issued in it.
+   */
+  logout = async (
+    userID: string,
+    refreshToken: string | undefined,
+    accessSession: string | undefined
+  ) => {
     const user = await User.findById(userID);
 
     if (!user) throw new NotFoundError("Could Not Find User");
 
+    const sessions = new Set<string>();
+    if (accessSession) sessions.add(accessSession);
+
     if (refreshToken) {
-      const decoded = jwt.verify(refreshToken, env.passwordRefresh!) as jwtType;
-      const encrpytionKey = user.getEncryptionKey();
-      const encryptedToken = user.encryptToken(
-        refreshToken,
-        encrpytionKey,
-        decoded.iv
-      );
-
-      for (let i = 0; i < user.tokens.length; i++) {
-        const currentEncryptedToken = user.tokens[i].token;
-
-        if (currentEncryptedToken === encryptedToken) {
-          user.tokens.splice(i, 1);
-          await user.save();
-          break;
-        }
+      try {
+        const decoded = jwt.verify(
+          refreshToken,
+          env.passwordRefresh!
+        ) as jwtType;
+        const encrpytionKey = user.getEncryptionKey();
+        const encryptedToken = user.encryptToken(
+          refreshToken,
+          encrpytionKey,
+          decoded.iv
+        );
+        const entry = user.tokens.find(
+          (token: { token: string }) => token.token === encryptedToken
+        );
+        if (entry?.sid) sessions.add(entry.sid);
+        await User.updateOne(
+          { _id: user._id },
+          { $pull: { tokens: { token: encryptedToken } } }
+        );
+      } catch {
+        // An expired or foreign refresh cookie: nothing to remove for it.
       }
     }
 
-    await user.save();
+    for (const sid of sessions) await revokeSession(user._id, sid);
   };
 
+  /** Ends every session of the user, including their access tokens. */
   logoutAll = async (userID: string) => {
     const user = await User.findById(userID);
 
@@ -82,6 +101,7 @@ class UserService {
 
     user.tokens = [];
     user.tempTokens = [];
+    user.tokensValidAfter = Date.now();
 
     await user.save();
   };
@@ -147,6 +167,7 @@ class UserService {
     user.tokens = [];
     user.tempTokens = [];
     user.passwordLastModified = date.getTime();
+    user.tokensValidAfter = date.getTime();
 
     await user.save();
     await user.changeEncryptionKey(encryptionKey!);
@@ -164,22 +185,46 @@ class UserService {
     return user;
   };
 
-  verifyEmail = async (verifyToken: any) => {
-    const decoded: any = jwt.verify(verifyToken!, env.passwordAccess!);
-
-    const iv = decoded.iv;
-
-    const user = (await User.findOne({ _id: decoded._id })) as UserInterface;
-    const encrpytionKey = user.getEncryptionKey();
-    const encryptedToken = user.encryptToken(verifyToken, encrpytionKey, iv);
-
-    if (encryptedToken === user.emailToken) {
-      user.emailVerified = true;
-      await user.save();
-      return user;
-    } else {
-      throw new ForbiddenError("Email Token Verification Failed");
+  /**
+   * Decodes an emailed link token (verify-email or reset-password) and
+   * loads its user. Any invalid, expired or unknown link is a 403.
+   */
+  private userForLinkToken = async (
+    linkToken: string,
+    field: "emailToken" | "passwordResetToken"
+  ) => {
+    let decoded: jwtType;
+    try {
+      decoded = jwt.verify(linkToken, env.passwordAccess!) as jwtType;
+    } catch {
+      throw new ForbiddenError("Invalid or expired link");
     }
+
+    const user = await User.findById(decoded._id);
+    if (!user || !user[field]) throw new ForbiddenError("Invalid or expired link");
+
+    const encryptedToken = user.encryptToken(
+      linkToken,
+      user.getEncryptionKey(),
+      decoded.iv
+    );
+
+    return { user, matches: encryptedToken === user[field] };
+  };
+
+  verifyEmail = async (verifyToken: string) => {
+    const { user, matches } = await this.userForLinkToken(
+      verifyToken,
+      "emailToken"
+    );
+
+    if (!matches) throw new ForbiddenError("Email Token Verification Failed");
+
+    // Single use.
+    user.emailVerified = true;
+    user.emailToken = undefined;
+    await user.save();
+    return user;
   };
 
   resendVerifyEmail = async (userID: string) => {
@@ -209,36 +254,33 @@ class UserService {
 
     const user = await User.findOne({ email });
 
-    if (!user) throw new NotFoundError("User Not Found Password Reset Email");
+    // The same answer whether or not an account uses this address.
+    if (!user) return;
 
     const passwordResetToken = await user.generatePasswordResetToken();
 
     await sendPasswordResetEmail(user, passwordResetToken!);
   };
 
-  resetPassword = async (newPassword: string, verifyToken: any) => {
-    const decoded: any = jwt.verify(verifyToken!, env.passwordAccess!);
+  resetPassword = async (newPassword: string, verifyToken: string) => {
+    const { user, matches } = await this.userForLinkToken(
+      verifyToken,
+      "passwordResetToken"
+    );
 
-    const iv = decoded.iv;
+    if (!matches) throw new ForbiddenError("Reset Password Token Do Not Match");
 
-    const user = (await User.findOne({ _id: decoded._id })) as UserInterface;
-    const encrpytionKey = user.getEncryptionKey();
-    const encryptedToken = user.encryptToken(verifyToken, encrpytionKey, iv);
+    const encryptionKey = user.getEncryptionKey();
 
-    if (encryptedToken === user.passwordResetToken) {
-      const encryptionKey = user.getEncryptionKey();
+    user.password = newPassword;
 
-      user.password = newPassword;
+    user.tokens = [];
+    user.tempTokens = [];
+    user.passwordResetToken = undefined;
+    user.tokensValidAfter = Date.now();
 
-      user.tokens = [];
-      user.tempTokens = [];
-      user.passwordResetToken = undefined;
-
-      await user.save();
-      await user.changeEncryptionKey(encryptionKey!);
-    } else {
-      throw new ForbiddenError("Reset Password Token Do Not Match");
-    }
+    await user.save();
+    await user.changeEncryptionKey(encryptionKey!);
   };
 }
 

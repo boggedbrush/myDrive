@@ -1,6 +1,32 @@
 import { ObjectId } from "mongodb";
 import { FileListQueryType } from "../types/file-types";
 import { FolderListQueryType } from "../types/folder-types";
+import escapeRegExp from "./escapeRegExp";
+
+/**
+ * Which trashed items a trash listing shows.
+ *
+ * At the top of the trash: the items that were trashed themselves (they
+ * have trashedAt and no trashedWith). Items trashed by myDrive 4.0.x carry
+ * no trash record; that version moved a trashed item to the root, so those
+ * are the trashed items whose parent is "/".
+ *
+ * Inside a trashed folder: its trashed children, except those that were
+ * trashed separately (they are listed at the top of the trash instead), so
+ * every trashed item is listed exactly once.
+ */
+const trashRootCondition = (prefix: string) => ({
+  [`${prefix}trashedWith`]: null,
+  $or: [{ [`${prefix}trashedAt`]: { $ne: null } }, { [`${prefix}parent`]: "/" }],
+});
+
+const trashFolderCondition = (prefix: string, parent: string) => ({
+  [`${prefix}parent`]: parent,
+  $or: [
+    { [`${prefix}trashedWith`]: { $ne: null } },
+    { [`${prefix}trashedAt`]: null },
+  ],
+});
 
 export interface FileQueryInterface {
   "metadata.owner": ObjectId | string;
@@ -21,6 +47,7 @@ export interface FileQueryInterface {
   "metadata.hasThumbnail"?: boolean | null;
   "metadata.isVideo"?: boolean | null;
   "metadata.processingFile"?: boolean | null;
+  [key: string]: unknown;
 }
 
 export const createFileQuery = ({
@@ -38,9 +65,18 @@ export const createFileQuery = ({
   const query: FileQueryInterface = { "metadata.owner": userID };
 
   if (search && search !== "") {
-    query["filename"] = new RegExp(search, "i");
+    query["filename"] = new RegExp(escapeRegExp(search), "i");
   } else if (!mediaMode && !allFiles) {
-    query["metadata.parent"] = parent;
+    if (trashMode) {
+      Object.assign(
+        query,
+        parent === "/"
+          ? trashRootCondition("metadata.")
+          : trashFolderCondition("metadata.", parent)
+      );
+    } else {
+      query["metadata.parent"] = parent;
+    }
   }
 
   if (sortBy === "date_desc" && startAtDate) {
@@ -79,6 +115,7 @@ export interface FolderQueryInterface {
   parent?: string;
   name?: string | RegExp;
   trashed?: boolean | null;
+  [key: string]: unknown;
 }
 
 export const createFolderQuery = ({
@@ -90,7 +127,12 @@ export const createFolderQuery = ({
   const query: FolderQueryInterface = { owner: userID };
 
   if (search && search !== "") {
-    query["name"] = new RegExp(search, "i");
+    query["name"] = new RegExp(escapeRegExp(search), "i");
+  } else if (trashMode) {
+    Object.assign(
+      query,
+      parent === "/" ? trashRootCondition("") : trashFolderCondition("", parent)
+    );
   } else {
     query["parent"] = parent;
   }

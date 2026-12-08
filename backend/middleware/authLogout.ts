@@ -2,17 +2,19 @@ import jwt from "jsonwebtoken";
 import env from "../enviroment/env";
 import { Request, Response, NextFunction } from "express";
 import { createLogoutCookie } from "../cookies/create-cookies";
+import User from "../models/user-model";
+import {
+  AccessTokenPayload,
+  isSessionActive,
+  sessionProjection,
+} from "./utils/session";
 
 interface RequestType extends Request {
   user?: userAccessType;
   token?: string;
   encryptedToken?: string;
+  authSession?: string;
 }
-
-type jwtType = {
-  iv: Buffer;
-  user: userAccessType;
-};
 
 type userAccessType = {
   _id: string;
@@ -27,13 +29,23 @@ const auth = async (req: RequestType, res: Response, next: NextFunction) => {
 
     if (!accessToken) throw new Error("No Access Token");
 
-    const decoded = jwt.verify(accessToken, env.passwordAccess!) as jwtType;
+    const decoded = jwt.verify(
+      accessToken,
+      env.passwordAccess!
+    ) as AccessTokenPayload;
 
-    const user = decoded.user;
+    const user = decoded.user as userAccessType;
 
     if (!user) throw new Error("No User");
 
+    const state = await User.findById(user._id, sessionProjection(decoded.sid))
+      .lean()
+      .exec();
+
+    if (!isSessionActive(state, decoded)) throw new Error("No User");
+
     req.user = user;
+    req.authSession = decoded.sid;
 
     next();
   } catch (e) {

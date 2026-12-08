@@ -70,35 +70,39 @@ const tempCreateVideoThumbnail = (
     }
 
     const handleFinish = async () => {
-      const thumbnailModel = new Thumbnail({
-        name: filename,
-        owner: user._id,
-        IV: thumbnailIV,
-        path: getFSStoragePath() + thumbnailFilename,
-        s3ID: thumbnailFilename,
-      });
+      try {
+        const thumbnailModel = new Thumbnail({
+          name: filename,
+          owner: user._id,
+          IV: thumbnailIV,
+          path: getFSStoragePath() + thumbnailFilename,
+          s3ID: thumbnailFilename,
+        });
 
-      await thumbnailModel.save();
-      if (!file._id) {
-        return reject();
-      }
-      const updatedFile = await File.findOneAndUpdate(
-        { _id: new ObjectId(file._id), "metadata.owner": user._id },
-        {
-          $set: {
-            "metadata.hasThumbnail": true,
-            "metadata.thumbnailID": thumbnailModel._id,
-            "metadata.isVideo": true,
+        await thumbnailModel.save();
+        if (!file._id) throw new Error("File has no id");
+        const updatedFile = await File.findOneAndUpdate(
+          {
+            _id: new ObjectId(file._id),
+            "metadata.owner": user._id.toString(),
           },
-        },
-        { new: true }
-      );
+          {
+            $set: {
+              "metadata.hasThumbnail": true,
+              "metadata.thumbnailID": thumbnailModel._id,
+              "metadata.isVideo": true,
+            },
+          },
+          { new: true }
+        );
 
-      if (!updatedFile) return reject();
-
-      fs.unlink(tempDirectory, (err) => {
-        resolve(updatedFile);
-      });
+        await attemptToRemoveTempDirectory();
+        resolve(updatedFile || file);
+      } catch (e) {
+        console.log("temp video thumbnail error", e);
+        await attemptToRemoveTempDirectory();
+        resolve(file);
+      }
     };
 
     const attemptToRemoveTempDirectory = () => {

@@ -1,6 +1,7 @@
 import React, { memo, useMemo } from "react";
 import classNames from "classnames";
 import { useAppSelector } from "../../hooks/store";
+import { useUtils } from "../../hooks/utils";
 import { FolderInterface } from "../../types/folders";
 import { FileTypeIcon } from "../ui";
 import { folderToItem } from "../BrowserContext/BrowserContext";
@@ -35,9 +36,12 @@ const FolderItem: React.FC<FolderItemProps> = memo((props) => {
   const { rootProps, selected, dropTarget, dragging, openMenuFromButton, menu } =
     useBrowserItem(item, layout);
 
-  // Folders sort by creation date on the server, so that is the date shown.
-  const modified = formatBrowserDate(folder.createdAt);
-  const modifiedLong = formatBrowserDateLong(folder.createdAt);
+  // Folders sort by creation date on the server, so that is the date shown
+  // (in the trash: when the folder was trashed).
+  const { isTrash } = useUtils();
+  const dateValue = isTrash ? folder.trashedAt : folder.createdAt;
+  const modified = formatBrowserDate(dateValue);
+  const modifiedLong = formatBrowserDateLong(dateValue);
 
   if (layout === "list") {
     return (
@@ -57,7 +61,9 @@ const FolderItem: React.FC<FolderItemProps> = memo((props) => {
             <span className="browser-row__title" title={folder.name}>
               {folder.name}
             </span>
-            <span className="browser-row__meta">Modified {modified}</span>
+            <span className="browser-row__meta">
+              {isTrash ? "Trashed" : "Modified"} {modified}
+            </span>
           </span>
           <ItemQuickActions item={item} />
         </div>

@@ -1,10 +1,14 @@
 import mongoose from "../connections/mongoose";
 import { ObjectId } from "mongodb";
 import File from "../../models/file-model";
-import { UserInterface } from "../../models/user-model";
 import { createFileQuery } from "../../utils/createQuery";
 import { FileListQueryType } from "../../types/file-types";
 import sortBySwitch from "../../utils/sortBySwitch";
+import escapeRegExp from "../../utils/escapeRegExp";
+
+/** Matches a comma-joined parentList that contains one of the ids. */
+export const parentListElementRegex = (folderIDs: string[]) =>
+  `(^|,)(${folderIDs.map(escapeRegExp).join("|")})(,|$)`;
 
 class DbUtil {
   constructor() {}
@@ -101,28 +105,25 @@ class DbUtil {
     return fileList;
   };
 
-  getFileListByIncludedParent = async (
-    userID: string | mongoose.Types.ObjectId,
-    parentListString: string
-  ) => {
+  /**
+   * Every file below any of the given folders, at any depth and in any
+   * trash state. parentList is a comma-joined list of folder ids, matched
+   * one element at a time.
+   */
+  getDescendantFiles = async (userID: string, folderIDs: string[]) => {
+    if (!folderIDs.length) return [];
     const fileList = await File.find({
       "metadata.owner": userID,
-      "metadata.parentList": { $regex: `.*${parentListString}.*` },
+      "metadata.parentList": { $regex: parentListElementRegex(folderIDs) },
     });
 
     return fileList;
   };
 
-  getFileListByOwner = async (userID: string) => {
-    const fileList = await File.find({ "metadata.owner": userID });
-
-    return fileList;
-  };
-
-  getFileListByParent = async (userID: string, parent: string) => {
+  getTrashedFiles = async (userID: string) => {
     const fileList = await File.find({
-      owner: userID,
-      "metadata.parent": parent,
+      "metadata.owner": userID,
+      "metadata.trashed": true,
     });
 
     return fileList;
@@ -180,7 +181,8 @@ class DbUtil {
           "metadata.hasThumbnail": true,
           "metadata.thumbnailID": thumbnailID,
         },
-      }
+      },
+      { new: true }
     );
 
     return file;
@@ -241,79 +243,105 @@ class DbUtil {
     return file;
   };
 
-  trashFile = async (
+  /** Moves one file to the trash as a top-level trash item. */
+  trashFile = async (fileID: string, userID: string, date: Date) => {
+    const file = await File.findOneAndUpdate(
+      { _id: new ObjectId(fileID), "metadata.owner": userID },
+      {
+        $set: { "metadata.trashed": true, "metadata.trashedAt": date },
+        $unset: { "metadata.trashedWith": "" },
+      },
+      { new: true }
+    );
+
+    return file;
+  };
+
+  /** Takes one file out of the trash, into the given location. */
+  restoreFile = async (
     fileID: string,
+    userID: string,
     parent: string,
-    parentList: string,
-    userID: string
+    parentList: string
   ) => {
-    const file = await File.findOne({
-      _id: new ObjectId(fileID),
-      "metadata.owner": userID,
-    });
-
-    if (!file) return null;
-
-    file.metadata.trashed = true;
-    file.metadata.parent = parent;
-    file.metadata.parentList = parentList;
-
-    await file.save();
-
-    return file;
-  };
-
-  restoreFile = async (fileID: string, userID: string) => {
-    const file = await File.findOne({
-      _id: new ObjectId(fileID),
-      "metadata.owner": userID,
-    });
-
-    if (!file) return null;
-
-    file.metadata.trashed = null;
-
-    await file.save();
+    const file = await File.findOneAndUpdate(
+      { _id: new ObjectId(fileID), "metadata.owner": userID },
+      {
+        $set: {
+          "metadata.trashed": null,
+          "metadata.parent": parent,
+          "metadata.parentList": parentList,
+        },
+        $unset: { "metadata.trashedAt": "", "metadata.trashedWith": "" },
+      },
+      { new: true }
+    );
 
     return file;
   };
 
-  removeTempToken = async (user: UserInterface, tempToken: string) => {
-    user.tempTokens = user.tempTokens.filter((filterToken) => {
-      return filterToken.token !== tempToken;
-    });
-
-    return user;
-  };
-
-  trashFilesByParent = async (parentList: string, userID: string) => {
-    const result = await File.updateMany(
+  /**
+   * Moves every file below the folder that is not already in the trash to
+   * the trash along with the folder.
+   */
+  trashFilesBelow = async (folderID: string, userID: string, date: Date) => {
+    await File.updateMany(
       {
         "metadata.owner": userID,
-        "metadata.parentList": { $regex: `.*${parentList}.*` }, // REGEX
+        "metadata.parentList": { $regex: parentListElementRegex([folderID]) },
+        "metadata.trashed": { $ne: true },
       },
       {
         $set: {
           "metadata.trashed": true,
+          "metadata.trashedAt": date,
+          "metadata.trashedWith": folderID,
         },
       }
     );
-    return result;
   };
 
-  restoreFilesByParent = async (parentList: string, userID: string) => {
-    const result = await File.updateMany(
-      {
-        "metadata.owner": userID,
-        "metadata.parentList": { $regex: `.*${parentList}.*` }, // REGEX
-      },
-      {
-        $set: {
-          "metadata.trashed": null,
+  /**
+   * Takes out of the trash the files that went there along with folderID
+   * (see FolderDB.restoreFoldersTrashedWith for the legacy case).
+   */
+  restoreFilesTrashedWith = async (
+    folderID: string,
+    userID: string,
+    legacy: boolean,
+    operationID: string = folderID
+  ) => {
+    const query = {
+      "metadata.owner": userID,
+      "metadata.parentList": { $regex: parentListElementRegex([folderID]) },
+      "metadata.trashed": true,
+      ...(legacy
+        ? { "metadata.trashedAt": null }
+        : { "metadata.trashedWith": operationID }),
+    };
+    await File.updateMany(query, {
+      $set: { "metadata.trashed": null },
+      $unset: { "metadata.trashedAt": "", "metadata.trashedWith": "" },
+    });
+  };
+
+  /** Rewrites parentList of every file directly in each given folder. */
+  setParentListsByParent = async (
+    userID: string,
+    updates: { parent: string; parentList: string }[]
+  ) => {
+    if (!updates.length) return;
+    await File.bulkWrite(
+      updates.map((update) => ({
+        updateMany: {
+          filter: {
+            "metadata.owner": userID,
+            "metadata.parent": update.parent,
+          },
+          update: { $set: { "metadata.parentList": update.parentList } },
         },
-      }
+      }))
     );
-    return result;
   };
 
   renameFile = async (fileID: string, userID: string, title: string) => {
@@ -350,23 +378,6 @@ class DbUtil {
     await file.save();
 
     return file;
-  };
-
-  moveMultipleFiles = async (
-    userID: string | mongoose.Types.ObjectId,
-    currentParent: string,
-    newParent: string,
-    newParentList: string
-  ) => {
-    await File.updateMany(
-      { "metadata.owner": userID, "metadata.parent": currentParent },
-      {
-        $set: {
-          "metadata.parent": newParent,
-          "metadata.parentList": newParentList,
-        },
-      }
-    );
   };
 
   // DELETE

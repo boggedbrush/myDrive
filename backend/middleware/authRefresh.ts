@@ -4,17 +4,20 @@ import env from "../enviroment/env";
 import { Request, Response, NextFunction } from "express";
 import { ObjectId } from "mongodb";
 import mongoose from "mongoose";
+import { revokeSession, ROTATION_GRACE_MS } from "./utils/session";
 
 interface RequestType extends Request {
   user?: UserInterface;
   token?: string;
   encryptedToken?: string;
+  refreshSession?: { sid?: string; encryptedToken: string };
 }
 
 type jwtType = {
   iv: Buffer;
   _id: string;
   time: number;
+  sid?: string;
 };
 
 const removeOldTokens = async (
@@ -65,21 +68,24 @@ const authRefresh = async (
       decoded.iv
     );
 
-    let tokenFound = false;
+    const entry = user.tokens.find(
+      (token: { token: string }) => token.token === encryptedToken
+    );
 
-    for (let i = 0; i < user.tokens.length; i++) {
-      const currentEncryptedToken = user.tokens[i].token;
+    if (!entry) throw new Error("Refresh Token Not Found");
 
-      if (currentEncryptedToken === encryptedToken) {
-        tokenFound = true;
-        removeOldTokens(user._id, currentUUID, time);
-        break;
-      }
+    // Already exchanged for a new token: accepted for a short while (the
+    // web app can refresh from several requests at once), after that a
+    // stolen copy is assumed and the whole session is ended.
+    if (entry.rotatedAt && Date.now() - entry.rotatedAt > ROTATION_GRACE_MS) {
+      if (entry.sid) await revokeSession(user._id, entry.sid);
+      throw new Error("Refresh Token Reused");
     }
 
-    if (!tokenFound) throw new Error("Refresh Token Not Found");
+    await removeOldTokens(user._id, currentUUID, time);
 
     req.user = user;
+    req.refreshSession = { sid: entry.sid, encryptedToken };
 
     next();
   } catch (e) {
@@ -87,7 +93,8 @@ const authRefresh = async (
       e instanceof Error &&
       e.message !== "No Refresh Token" &&
       e.message !== "No User" &&
-      e.message !== "Refresh Token Not Found"
+      e.message !== "Refresh Token Not Found" &&
+      e.message !== "Refresh Token Reused"
     ) {
       console.log("\nAuthorization Refresh Middleware Error:", e.message);
     }

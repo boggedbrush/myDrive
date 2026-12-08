@@ -8,10 +8,10 @@ import FileDB from "../../db/mongoDB/fileDB";
 import FolderDB from "../../db/mongoDB/folderDB";
 import { UserInterface } from "../../models/user-model";
 import { FileInterface } from "../../models/file-model";
-import tempStorage from "../../tempStorage/tempStorage";
 import FolderService from "../folder-service/folder-service";
 import { FileListQueryType } from "../../types/file-types";
 import fs from "fs/promises";
+import escapeRegExp from "../../utils/escapeRegExp";
 
 const fileDB = new FileDB();
 const folderDB = new FolderDB();
@@ -23,6 +23,30 @@ type userAccessType = {
   email: string;
   s3Enabled: boolean;
 };
+
+export type MultiItem = {
+  type: "file" | "folder" | "quick-item";
+  id: string;
+  file?: FileInterface;
+  folder?: FolderInterface;
+};
+
+export const filesOf = (items: MultiItem[]) =>
+  items.filter((item) => item.type === "file" || item.type === "quick-item");
+
+const foldersOf = (items: MultiItem[]) =>
+  items.filter((item) => item.type === "folder");
+
+/** By depth from the client's copy of the folder, shallowest first. */
+export const sortFoldersShallowFirst = (items: MultiItem[]) =>
+  foldersOf(items).sort((a, b) => {
+    if (!a.folder?.parentList || !b.folder?.parentList) return 0;
+    return a.folder.parentList.length - b.folder.parentList.length;
+  });
+
+/** By depth from the client's copy of the folder, deepest first. */
+export const sortFoldersDeepFirst = (items: MultiItem[]) =>
+  sortFoldersShallowFirst(items).reverse();
 
 class MongoFileService {
   constructor() {}
@@ -128,58 +152,13 @@ class MongoFileService {
     return fileList;
   };
 
-  getDownloadToken = async (user: UserInterface) => {
-    const tempToken = await user.generateTempAuthToken();
-
-    if (!tempToken)
-      throw new NotAuthorizedError("Get Download Token Not Authorized Error");
-
-    return tempToken;
-  };
-
-  // No longer needed left for reference
-
-  // getDownloadTokenVideo = async(user: UserInterface, cookie: string) => {
-
-  //     if (!cookie) throw new NotAuthorizedError("Get Download Token Video Cookie Not Authorized Error");
-
-  //     const tempToken = await user.generateTempAuthTokenVideo(cookie);
-
-  //     if (!tempToken) throw new NotAuthorizedError("Get Download Token Video Not Authorized Error");
-
-  //     return tempToken;
-  // }
-
-  removeTempToken = async (
-    user: UserInterface,
-    tempToken: any,
-    currentUUID: string
-  ) => {
-    const key = user.getEncryptionKey();
-
-    const decoded = (await jwt.verify(tempToken, env.passwordAccess!)) as any;
-
-    const publicKey = decoded.iv;
-
-    const encryptedToken = user.encryptToken(tempToken, key, publicKey);
-
-    const removedTokenUser = await fileDB.removeTempToken(user, encryptedToken);
-
-    if (!removedTokenUser)
-      throw new NotFoundError("Remove Temp Token User Not Found Errors");
-
-    delete tempStorage[currentUUID];
-
-    await removedTokenUser.save();
-  };
-
   getSuggestedList = async (
     userID: string,
     searchQuery: any,
     trashMode: boolean,
     mediaMode: boolean
   ) => {
-    searchQuery = new RegExp(searchQuery, "i");
+    searchQuery = new RegExp(escapeRegExp(String(searchQuery ?? "")), "i");
 
     const fileList = await fileDB.getFileSearchList(
       userID,
@@ -216,82 +195,84 @@ class MongoFileService {
 
     if (!file) throw new NotFoundError("Trash File Not Found Error");
 
-    let parent = file.metadata.parent;
-    let parentList = file.metadata.parentList;
+    // Already in the trash (itself or with its folder): keep its record.
+    if (file.metadata.trashed) return file;
 
-    if (file.metadata.parent !== "/") {
-      parent = "/";
-      parentList = ["/"].toString();
-    }
-
-    const trashedFile = await fileDB.trashFile(
-      fileID,
-      parent,
-      parentList,
-      userID
-    );
+    // The file keeps its place in the tree, so restore can put it back.
+    const trashedFile = await fileDB.trashFile(fileID, userID, new Date());
     if (!trashedFile) throw new NotFoundError("Trash File Not Found Error");
     return trashedFile;
   };
 
-  trashMulti = async (
-    userID: string,
-    items: {
-      type: "file" | "folder" | "quick-item";
-      id: string;
-      file?: FileInterface;
-      folder?: FolderInterface;
-    }[]
-  ) => {
-    const fileList = items.filter(
-      (item) => item.type === "file" || item.type === "quick-item"
-    );
-    const folderList = items
-      .filter((item) => item.type === "folder")
-      .sort((a, b) => {
-        if (!a.folder || !b.folder) return 0;
-        return b.folder.parentList.length - a.folder.parentList.length;
-      });
-
-    for (const file of fileList) {
-      await this.trashFile(userID, file.id);
-    }
-    for (const folder of folderList) {
+  trashMulti = async (userID: string, items: MultiItem[]) => {
+    // Folders first and shallowest first: an item selected together with a
+    // folder above it then goes to the trash with that folder.
+    for (const folder of sortFoldersShallowFirst(items)) {
       await folderService.trashFolder(userID, folder.id);
+    }
+    for (const file of filesOf(items)) {
+      await this.trashFile(userID, file.id);
     }
   };
 
   restoreFile = async (userID: string, fileID: string) => {
-    const restoredFile = await fileDB.restoreFile(fileID, userID);
+    const file = await fileDB.getFileInfo(fileID, userID);
+
+    if (!file) throw new NotFoundError("Restore File Not Found Error");
+
+    const location = await folderService.getRestoreLocation(
+      userID,
+      file.metadata.parent
+    );
+
+    // Not in the trash: nothing to restore, report where it is.
+    if (!file.metadata.trashed) {
+      return {
+        file,
+        parent: file.metadata.parent,
+        parentName: location.parentName,
+      };
+    }
+
+    const restoredFile = await fileDB.restoreFile(
+      fileID,
+      userID,
+      location.parent,
+      location.parentList.join(",")
+    );
     if (!restoredFile) throw new NotFoundError("Restore File Not Found Error");
-    return restoredFile;
+    return {
+      file: restoredFile,
+      parent: location.parent,
+      parentName: location.parentName,
+    };
   };
 
-  restoreMulti = async (
-    userID: string,
-    items: {
-      type: "file" | "folder" | "quick-item";
+  /**
+   * Restores each item to where it was trashed from (see restoreFile and
+   * FolderService.restoreFolder) and reports where each one went.
+   */
+  restoreMulti = async (userID: string, items: MultiItem[]) => {
+    const results: {
       id: string;
-      file?: FileInterface;
-      folder?: FolderInterface;
-    }[]
-  ) => {
-    const fileList = items.filter(
-      (item) => item.type === "file" || item.type === "quick-item"
-    );
-    const folderList = items
-      .filter((item) => item.type === "folder")
-      .sort((a, b) => {
-        if (!a.folder || !b.folder) return 0;
-        return b.folder.parentList.length - a.folder.parentList.length;
-      });
-
-    for (const file of fileList) {
-      await this.restoreFile(userID, file.id);
+      type: "file" | "folder";
+      parent: string;
+      parentName: string | null;
+    }[] = [];
+    // Folders first and shallowest first, so that an item restored together
+    // with the folder it was in goes back into that folder.
+    for (const folder of sortFoldersShallowFirst(items)) {
+      const { parent, parentName } = await folderService.restoreFolder(
+        userID,
+        folder.id
+      );
+      results.push({ id: folder.id, type: "folder", parent, parentName });
     }
-    for (const folder of folderList) {
-      await folderService.restoreFolder(userID, folder.id);
+    for (const file of filesOf(items)) {
+      const { parent, parentName } = await this.restoreFile(userID, file.id);
+      results.push({ id: file.id, type: "file", parent, parentName });
     }
+    return results;
   };
 
   renameFile = async (userID: string, fileID: string, title: string) => {
@@ -307,23 +288,13 @@ class MongoFileService {
 
     if (!file) throw new NotFoundError("Move File Not Found Error");
 
-    const newParentList = [];
-
-    if (parentID !== "/") {
-      const folder = await folderDB.getFolderInfo(parentID, userID);
-
-      if (!folder) throw new NotFoundError("Move Folder Not Found Error");
-
-      newParentList.push(...folder.parentList, folder._id);
-    } else {
-      newParentList.push("/");
-    }
+    const { parentList } = await folderService.getMoveTarget(userID, parentID);
 
     const updatedFile = await fileDB.moveFile(
       fileID,
       userID,
       parentID,
-      newParentList.toString()
+      parentList.join(",")
     );
 
     if (!updatedFile) {
@@ -335,25 +306,18 @@ class MongoFileService {
 
   moveMultiFiles = async (
     userID: string,
-    items: {
-      type: "file" | "folder" | "quick-item";
-      id: string;
-      file?: FileInterface;
-      folder?: FolderInterface;
-    }[],
+    items: MultiItem[],
     parentID: string
   ) => {
-    const fileList = items.filter(
-      (item) => item.type === "file" || item.type === "quick-item"
-    );
-    const folderList = items
-      .filter((item) => item.type === "folder")
-      .sort((a, b) => {
-        if (!a.folder || !b.folder) return 0;
-        return b.folder.parentList.length - a.folder.parentList.length;
-      });
+    // Check the target and every folder before moving anything, so that a
+    // rejected item does not leave the selection half moved.
+    const { parentList } = await folderService.getMoveTarget(userID, parentID);
+    const folderList = sortFoldersShallowFirst(items);
+    for (const folder of folderList) {
+      folderService.checkFolderMove(folder.id, parentID, parentList);
+    }
 
-    for (const file of fileList) {
+    for (const file of filesOf(items)) {
       await this.moveFile(userID, file.id, parentID);
     }
     for (const folder of folderList) {

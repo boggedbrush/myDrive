@@ -50,6 +50,9 @@ Object.assign(process.env, {
   DB_TYPE: "fs",
   // The backend concatenates this with file names, so it must end in "/".
   FS_DIRECTORY: storageDirectory + path.sep,
+  // Rate limits would trip over the many accounts and logins the suites
+  // create from one address; rate-limit.test.js turns them on.
+  RATE_LIMIT_ENABLED: "false",
 });
 
 afterAll(async () => {

@@ -141,11 +141,6 @@ export const makePrivateValidationRules = [
   middlewareValidationFunction,
 ];
 
-export const removeVideoStreamTokenValidationRules = [
-  param("id").isString().withMessage("ID must be a string"),
-  middlewareValidationFunction,
-];
-
 // DELETE
 
 export const deleteFileValidationRules = [

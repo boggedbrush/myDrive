@@ -16,10 +16,9 @@ beforeAll(async () => {
   user = await harness.createUser({ email: "surface@example.com" });
 });
 
-// helmet 3 defaults plus cors(), as set on every response that reaches
-// helmet (cors answers preflights before helmet runs).
+// helmet 3 defaults, as set on every response. No CORS headers are sent
+// unless CORS_ORIGINS is set (see cors-allow-list.test.js).
 const SECURITY_HEADERS = {
-  "access-control-allow-origin": "*",
   "x-dns-prefetch-control": "off",
   "x-frame-options": "SAMEORIGIN",
   "strict-transport-security": "max-age=15552000; includeSubDomains",
@@ -38,6 +37,7 @@ const ABSENT_HEADERS = [
   "origin-agent-cluster",
   "referrer-policy",
   "x-permitted-cross-domain-policies",
+  "access-control-allow-origin",
   "access-control-allow-credentials",
 ];
 
@@ -56,6 +56,7 @@ describe("security headers", () => {
     const res = await request().get("/user-service/user");
     expect(res.status).toBe(401);
     expect(res.headers).toMatchObject(SECURITY_HEADERS);
+    for (const h of ABSENT_HEADERS) expect({ [h]: res.headers[h] }).toEqual({ [h]: undefined });
     expect(res.headers["content-type"]).toBe("text/html; charset=utf-8");
     expect(res.text).toBe("Error Authenticating");
   });
@@ -69,28 +70,25 @@ describe("security headers", () => {
   });
 });
 
-describe("CORS", () => {
-  test("a foreign origin gets a wildcard, without credentials", async () => {
+describe("CORS (same-origin by default)", () => {
+  test("a foreign origin gets no CORS headers, so a browser does not expose the response", async () => {
     const res = await request().get("/user-service/user").set("Origin", "https://evil.example").set("Cookie", user.cookie);
-    expect(res.status).toBe(200);
-    expect(res.headers["access-control-allow-origin"]).toBe("*");
+    expect(res.headers["access-control-allow-origin"]).toBeUndefined();
     expect(res.headers["access-control-allow-credentials"]).toBeUndefined();
   });
 
-  test("a preflight is answered by cors() before helmet, reflecting requested headers", async () => {
+  test("a preflight from a foreign origin is not approved", async () => {
     const res = await request()
       .options("/user-service/login")
       .set("Origin", "https://evil.example")
       .set("Access-Control-Request-Method", "PATCH")
       .set("Access-Control-Request-Headers", "uuid,content-type");
-    expect(res.status).toBe(204);
-    expect(res.headers["access-control-allow-origin"]).toBe("*");
-    expect(res.headers["access-control-allow-methods"]).toBe("GET,HEAD,PUT,PATCH,POST,DELETE");
-    expect(res.headers["access-control-allow-headers"]).toBe("uuid,content-type");
-    expect(res.headers.vary).toBe("Access-Control-Request-Headers");
-    // helmet did not run: Express's own header is still there.
-    expect(res.headers["x-powered-by"]).toBe("Express");
-    expect(res.headers["x-frame-options"]).toBeUndefined();
+    expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+    expect(res.headers["access-control-allow-methods"]).toBeUndefined();
+    expect(res.headers["access-control-allow-headers"]).toBeUndefined();
+    // Not answered by cors(): helmet ran.
+    expect(res.headers["x-powered-by"]).toBeUndefined();
+    expect(res.headers["x-frame-options"]).toBe("SAMEORIGIN");
   });
 });
 
@@ -110,16 +108,16 @@ describe("request bodies", () => {
     expect(res.body.errors.map((e) => e.path)).toEqual(["password"]);
   });
 
-  test("current behaviour: a JSON body over 100 KiB is a 500 'Server error' (not 413)", async () => {
+  test("a JSON body over 100 KiB is a 413", async () => {
     const res = await request().post("/user-service/login").set("Content-Type", "application/json").send(jsonOfSize(102401));
-    expect(res.status).toBe(500);
-    expect(res.text).toBe("Server error");
+    expect(res.status).toBe(413);
+    expect(res.text).toBe("Request body too large");
   });
 
-  test("current behaviour: malformed JSON is a 500 'Server error' (not 400)", async () => {
+  test("malformed JSON is a 400", async () => {
     const res = await request().post("/user-service/login").set("Content-Type", "application/json").send("{bad");
-    expect(res.status).toBe(500);
-    expect(res.text).toBe("Server error");
+    expect(res.status).toBe(400);
+    expect(res.text).toBe("Malformed request body");
   });
 
   test("urlencoded bodies are parsed (extended) beyond 100 KiB", async () => {
@@ -203,21 +201,17 @@ describe("query-string arrays", () => {
     expect(names).toEqual(["f1.txt", "f2.txt", "zipA/in-a.txt", "zipB/in-b.txt"]);
   });
 
-  // Known bug: download-zip with no ids never answers (async.queue's
-  // drain() never resolves for a queue that got no tasks). This is also
-  // what every request becomes if a query-parser change stops turning
-  // folderIDs[]/fileIDs[] into arrays.
-  test.failing("download-zip without any ids answers promptly", async () => {
+  // Also what every request would become if a query-parser change stopped
+  // turning folderIDs[]/fileIDs[] into arrays.
+  test("download-zip without any ids answers promptly", async () => {
     const res = await harness.getBinary("/folder-service/download-zip", user.cookie).timeout(3000);
     expect([200, 400]).toContain(res.status);
   });
 
-  test("current behaviour: download-zip without any ids hangs with no response", async () => {
-    const outcome = await harness
-      .getBinary("/folder-service/download-zip", user.cookie)
-      .timeout(1500)
-      .then(() => "answered", (e) => e.timeout ? "timed out" : `error ${e.message}`);
-    expect(outcome).toBe("timed out");
+  test("download-zip without any ids is a 400", async () => {
+    const res = await request().get("/folder-service/download-zip").set("Cookie", user.cookie).timeout(3000);
+    expect(res.status).toBe(400);
+    expect(res.text).toBe("No items to download");
   });
 
   test("other query parameters arrive as strings (limit, trashMode)", async () => {
@@ -237,10 +231,18 @@ describe("error and 404 shapes", () => {
     expect(res.text).toContain("<pre>Cannot GET /no/such/path</pre>");
   });
 
-  test("unknown API method on a known path is the same 404", async () => {
-    const res = await request().put("/user-service/login");
-    expect(res.status).toBe(404);
-    expect(res.text).toContain("<pre>Cannot PUT /user-service/login</pre>");
+  test("unknown API paths and methods get a JSON 404", async () => {
+    for (const [method, path] of [
+      ["put", "/user-service/login"],
+      ["get", "/file-service/no-such-route"],
+      ["delete", "/folder-service/remove-all"],
+      ["get", "/user-service"],
+    ]) {
+      const res = await request()[method](path);
+      expect({ path, status: res.status }).toEqual({ path, status: 404 });
+      expect(res.headers["content-type"]).toBe("application/json; charset=utf-8");
+      expect(res.body).toEqual({ error: "Not Found" });
+    }
   });
 
   test("outside production there is no SPA fallback: / and client routes are 404", async () => {
@@ -268,10 +270,41 @@ describe("error and 404 shapes", () => {
     expect(res.text).toBe("Get File Info Not Found Error");
   });
 
-  test("current behaviour: a malformed id is a 500 'Server error'", async () => {
-    const res = await request().get("/file-service/info/not-an-id").set("Cookie", user.cookie);
-    expect(res.status).toBe(500);
-    expect(res.text).toBe("Server error");
+  test("a malformed id is a 400 'Invalid ID'", async () => {
+    for (const req of [
+      request().get("/file-service/info/not-an-id"),
+      request().get("/folder-service/info/not-an-id"),
+      request().patch("/file-service/trash").send({ id: "nope" }),
+      request().patch("/folder-service/move").send({ id: "nope", parentID: "/" }),
+      request().delete("/file-service/remove").send({ id: "zzzzzzzzzzzzzzzzzzzzzzzz" }),
+    ]) {
+      const res = await req.set("Cookie", user.cookie);
+      expect(res.status).toBe(400);
+      expect(res.text).toBe("Invalid ID");
+    }
+  });
+
+  test("a search for regular-expression characters matches them literally", async () => {
+    const folder = await createFolder(user.cookie, "re (x)");
+    await createFolder(user.cookie, "re x");
+    await harness.uploadFile(user.cookie, { name: "a+b [1].txt", data: Buffer.from("1"), parent: folder._id });
+    await harness.uploadFile(user.cookie, { name: "aab 1.txt", data: Buffer.from("2"), parent: folder._id });
+    const files = await request().get(`/file-service/list?search=${encodeURIComponent("a+b [1]")}`).set("Cookie", user.cookie);
+    expect(files.status).toBe(200);
+    expect(files.body.map((f) => f.filename)).toEqual(["a+b [1].txt"]);
+    const folders = await request().get(`/folder-service/list?search=${encodeURIComponent("re (x)")}`).set("Cookie", user.cookie);
+    expect(folders.body.map((f) => f.name)).toEqual(["re (x)"]);
+    for (const search of ["(", "[", "*", "\\", ".*"]) {
+      const res = await request().get(`/file-service/list?search=${encodeURIComponent(search)}`).set("Cookie", user.cookie);
+      expect({ search, status: res.status }).toEqual({ search, status: 200 });
+    }
+    const dotStar = await request().get(`/file-service/suggested-list?search=${encodeURIComponent(".*")}`).set("Cookie", user.cookie);
+    expect(dotStar.status).toBe(200);
+    expect(dotStar.body.fileList).toEqual([]);
+    expect(dotStar.body.folderList).toEqual([]);
+    const moveList = await request().get(`/folder-service/move-folder-list?search=${encodeURIComponent("(x")}`).set("Cookie", user.cookie);
+    expect(moveList.status).toBe(200);
+    expect(moveList.body.map((f) => f.name)).toEqual(["re (x)"]);
   });
 });
 

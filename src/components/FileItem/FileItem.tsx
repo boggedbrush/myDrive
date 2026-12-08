@@ -72,15 +72,18 @@ export const FilePreview = ({ file }: { file: FileInterface }) => {
 const FileItem: React.FC<FileItemProps> = memo((props) => {
   const { file, storageListMode, quick } = props;
   const listView = useAppSelector((state) => state.general.listView);
-  const { isStorage } = useUtils();
+  const { isStorage, isTrash } = useUtils();
   const layout: ItemLayout =
     props.layout || (storageListMode || listView ? "list" : "grid");
   const item = useMemo(() => fileToItem(file, !!quick), [file, quick]);
   const { rootProps, selected, dropTarget, dragging, openMenuFromButton, menu } =
     useBrowserItem(item, layout);
 
-  const modified = formatBrowserDate(file.uploadDate);
-  const modifiedLong = formatBrowserDateLong(file.uploadDate);
+  // In the trash the date shown is when the item was trashed.
+  const dateValue = isTrash ? file.metadata.trashedAt : file.uploadDate;
+  const modified = formatBrowserDate(dateValue);
+  const modifiedLong = formatBrowserDateLong(dateValue);
+  const datePrefix = isTrash ? "Trashed" : "Modified";
   const size = formatBrowserSize(file.metadata.size ?? file.length);
 
   if (layout === "list") {
@@ -103,7 +106,7 @@ const FileItem: React.FC<FileItemProps> = memo((props) => {
               {file.filename}
             </span>
             <span className="browser-row__meta">
-              {storage ? `${size} · Modified ${modified}` : `Modified ${modified}`}
+              {storage ? `${size} · Modified ${modified}` : `${datePrefix} ${modified}`}
             </span>
           </span>
           {!storage && <ItemQuickActions item={item} />}
@@ -152,7 +155,7 @@ const FileItem: React.FC<FileItemProps> = memo((props) => {
       </div>
       <FilePreview file={file} />
       <div className="browser-card__footer" title={modifiedLong}>
-        {isStorage ? `${size} used` : `Modified ${modified}`}
+        {isStorage ? `${size} used` : `${datePrefix} ${modified}`}
       </div>
       <ItemContextMenu item={item} menu={menu} />
     </div>

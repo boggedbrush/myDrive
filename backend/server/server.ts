@@ -43,7 +43,28 @@ server = http.createServer(app);
 
 require("../db/connections/mongoose");
 
-app.use(cors());
+// Behind a reverse proxy, TRUST_PROXY tells Express which proxies' headers
+// (X-Forwarded-For, X-Forwarded-Proto) to believe; the client address they
+// give is what the rate limits count by. Unset = no proxy is trusted.
+const parseTrustProxy = (value: string | undefined) => {
+  if (!value || value === "false") return false;
+  if (value === "true") return true;
+  if (/^\d+$/.test(value)) return Number(value);
+  return value;
+};
+app.set("trust proxy", parseTrustProxy(env.trustProxy));
+
+// The web app is served from this server's own origin (and through the
+// Vite proxy in development), so no CORS headers are sent by default.
+// CORS_ORIGINS lists other origins (comma-separated) that may call the API
+// with the user's cookies, for a frontend hosted elsewhere.
+const corsOrigins = (env.corsOrigins || "")
+  .split(",")
+  .map((origin) => origin.trim().replace(/\/$/, ""))
+  .filter(Boolean);
+if (corsOrigins.length) {
+  app.use(cors({ origin: corsOrigins, credentials: true }));
+}
 app.use(cookieParser(env.passwordCookie));
 app.use(helmet());
 app.use(compression());
@@ -62,10 +83,20 @@ app.use(
 app.use(
   busboy({
     highWaterMark: 2 * 1024 * 1024,
+    // Browsers send file names as UTF-8 in multipart headers.
+    defParamCharset: "utf8",
   })
 );
 
 app.use(userRouter, fileRouter, folderRouter);
+
+// Unknown API paths get a JSON 404 (never the web app's index.html).
+app.use(
+  ["/user-service", "/file-service", "/folder-service"],
+  (_req: Request, res: Response) => {
+    res.status(404).json({ error: "Not Found" });
+  }
+);
 
 app.use(middlewareErrorHandler);
 

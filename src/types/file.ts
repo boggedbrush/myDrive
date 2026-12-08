@@ -12,12 +12,11 @@ export interface FileInterface {
     isVideo: boolean;
     thumbnailID?: string;
     size: number;
-    IV: Buffer;
     linkType?: "one" | "public";
     link?: string;
-    filePath?: string;
-    s3ID?: string;
     personalFile?: boolean;
     trashed?: boolean;
+    /** When it went to the trash (absent for items trashed before 4.1). */
+    trashedAt?: string;
   };
 }

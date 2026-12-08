@@ -383,6 +383,15 @@
   flex: none;
 }
 
+.browser-banner__text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.browser-banner__action {
+  flex: none;
+}
+
 // ---------------------------------------------------------------------------
 // Sections (Folders / Files / Suggested ...)
 // ---------------------------------------------------------------------------

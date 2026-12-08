@@ -9,7 +9,6 @@ import ChunkService from "../services/chunk-service/chunk-service";
 import streamToBuffer from "../utils/streamToBuffer";
 import NotAuthorizedError from "../utils/NotAuthorizedError";
 import { FileListQueryType } from "../types/file-types";
-import fs from "fs";
 
 const fileService = new FileService();
 type userAccessType = {
@@ -23,6 +22,7 @@ export interface RequestTypeFullUser extends Request {
   user?: UserInterface;
   encryptedToken?: string;
   accessTokenStreamVideo?: string;
+  authSession?: string;
 }
 
 interface RequestType extends Request {
@@ -275,26 +275,6 @@ class FileController {
     }
   };
 
-  getDownloadToken = async (
-    req: RequestTypeFullUser,
-    res: Response,
-    next: NextFunction
-  ) => {
-    if (!req.user) {
-      return;
-    }
-
-    try {
-      const user = req.user;
-
-      const tempToken = await fileService.getDownloadToken(user);
-
-      res.send({ tempToken });
-    } catch (e) {
-      next(e);
-    }
-  };
-
   getAccessTokenStreamVideo = async (
     req: RequestTypeFullUser,
     res: Response,
@@ -307,8 +287,10 @@ class FileController {
 
       const currentUUID = req.headers.uuid as string;
 
+      // Tied to the session, so that logging it out also revokes this.
       const streamVideoAccessToken = await user.generateAuthTokenStreamVideo(
-        currentUUID
+        currentUUID,
+        req.authSession
       );
 
       createStreamVideoCookie(res, streamVideoAccessToken);
@@ -348,28 +330,6 @@ class FileController {
     }
   };
 
-  removeTempToken = async (
-    req: RequestTypeFullUser,
-    res: Response,
-    next: NextFunction
-  ) => {
-    if (!req.user) {
-      return;
-    }
-
-    try {
-      const user = req.user;
-      const tempToken = req.params.tempToken;
-      const currentUUID = req.params.uuid;
-
-      await fileService.removeTempToken(user, tempToken, currentUUID);
-
-      res.send();
-    } catch (e) {
-      next(e);
-    }
-  };
-
   streamVideo = async (
     req: RequestTypeFullUser,
     res: Response,
@@ -385,51 +345,6 @@ class FileController {
       const headers = req.headers;
 
       await this.chunkService.streamVideo(user, fileID, headers, res);
-    } catch (e: unknown) {
-      next(e);
-    }
-  };
-
-  streamVideoTest = async (
-    req: RequestTypeFullUser,
-    res: Response,
-    next: NextFunction
-  ) => {
-    if (!req.user) {
-      return;
-    }
-
-    try {
-      const headers = req.headers;
-      console.log("headers", headers.range);
-      const fileSize = 26867866;
-      const range = headers.range!;
-      const parts = range.replace(/bytes=/, "").split("-");
-      const start = parseInt(parts[0], 10);
-      const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
-      const chunksize = end - start + 1;
-
-      const readStream = fs.createReadStream(
-        "/Users/kylehoell/Developer/myDrive-4/upgrade/old/video.mp4",
-        { start, end }
-      );
-
-      const head = {
-        "Content-Range": "bytes " + start + "-" + end + "/" + fileSize,
-        "Accept-Ranges": "bytes",
-        "Content-Length": chunksize,
-        "Content-Type": "video/mp4",
-      };
-
-      res.writeHead(206, head);
-
-      readStream.on("data", (data) => {
-        res.write(data);
-      });
-
-      readStream.on("end", () => {
-        res.end();
-      });
     } catch (e: unknown) {
       next(e);
     }
@@ -551,7 +466,7 @@ class FileController {
 
       const trashedFile = await fileService.trashFile(userID, fileID);
 
-      res.send(trashedFile.toObject());
+      res.send(trashedFile);
     } catch (e) {
       next(e);
     }
@@ -566,7 +481,7 @@ class FileController {
       const userID = req.user._id;
       const fileID = req.body.id;
 
-      const file = await fileService.restoreFile(userID, fileID);
+      const { file } = await fileService.restoreFile(userID, fileID);
 
       res.send(file);
     } catch (e) {
@@ -638,9 +553,9 @@ class FileController {
       const userID = req.user._id;
       const items = req.body.items;
 
-      await fileService.restoreMulti(userID, items);
+      const restored = await fileService.restoreMulti(userID, items);
 
-      res.send();
+      res.send({ items: restored });
     } catch (e) {
       next(e);
     }

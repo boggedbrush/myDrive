@@ -8,6 +8,7 @@ import {
 } from "../cookies/create-cookies";
 import NotFoundError from "../utils/NotFoundError";
 import InternalServerError from "../utils/InternalServerError";
+import { rotateRefreshEntry } from "../middleware/utils/session";
 
 const UserProvider = new UserService();
 
@@ -23,11 +24,13 @@ type userAccessType = {
 interface RequestTypeRefresh extends Request {
   user?: UserInterface;
   encryptedToken?: string;
+  refreshSession?: { sid?: string; encryptedToken: string };
 }
 
 interface RequestType extends Request {
   user?: userAccessType;
   encryptedToken?: string;
+  authSession?: string;
 }
 
 class UserController {
@@ -73,14 +76,20 @@ class UserController {
       if (!user) throw new NotFoundError("User Not Found");
 
       const currentUUID = req.headers.uuid as string;
+      const presented = req.refreshSession!;
 
-      const { accessToken, refreshToken } = await user.generateAuthToken(
-        currentUUID
+      // The new pair continues the session of the presented token (a token
+      // from before sessions had ids starts one).
+      const { accessToken, refreshToken, sid } = await user.generateAuthToken(
+        currentUUID,
+        presented.sid
       );
 
       if (!accessToken || !refreshToken) {
         throw new InternalServerError("User/Access/Refresh Token Missing");
       }
+
+      await rotateRefreshEntry(user._id, presented.encryptedToken, sid);
 
       createLoginCookie(res, accessToken, refreshToken);
 
@@ -99,7 +108,7 @@ class UserController {
       const userID = req.user._id;
       const refreshToken = req.cookies["refresh-token"];
 
-      await UserProvider.logout(userID, refreshToken);
+      await UserProvider.logout(userID, refreshToken, req.authSession);
 
       createLogoutCookie(res);
 

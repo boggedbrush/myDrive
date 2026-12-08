@@ -139,6 +139,12 @@ export const moveFolderAPI = async (folderID: string, parentID: string) => {
 
 // DELETE
 
+/** Deletes everything in the trash for good; answers the counts deleted. */
+export const emptyTrashAPI = async () => {
+  const response = await axios.delete("/folder-service/empty-trash");
+  return response.data as { files: number; folders: number };
+};
+
 export const deleteFolderAPI = async (folderID: string) => {
   const response = await axios.delete("/folder-service/remove", {
     data: {

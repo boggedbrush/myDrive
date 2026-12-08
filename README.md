@@ -173,6 +173,16 @@ npm run build
 npm run start
 ```
 
+#### Reverse proxy, CORS and rate limits
+
+These settings are read at startup from the same env file (all optional):
+
+- `TRUST_PROXY`: set it when myDrive runs behind a reverse proxy (usually `TRUST_PROXY=1`, the number of proxies in front of it). Clients' addresses are then read from `X-Forwarded-For`. Leave it empty when clients connect directly; otherwise anyone could pick their own address by sending that header.
+- `CORS_ORIGINS`: the web app is served by myDrive itself (and through the Vite proxy by `npm run dev`), so cross-origin API requests are refused by default. List other origins, comma-separated, only if you host the frontend elsewhere.
+- `RATE_LIMIT_*`: per-client limits on sign-in failures (10 per 15 minutes), account creation (10 per hour), password reset and email verification (20 per hour), session refresh (300 per 15 minutes) and public link requests (300 per 15 minutes). Each `RATE_LIMIT_<NAME>` overrides one number; `RATE_LIMIT_ENABLED=false` turns them off. Counters are kept in memory, per server process.
+
+See [`.env.example`](./.env.example) for details.
+
 #### Development
 
 `npm run dev` starts everything needed to work on myDrive locally: a development MongoDB (stored in `.local-data`, no separate install needed), the backend on port 3000 with the TypeScript compiler in watch mode, and the Vite dev server on port 5173 with hot reload. Copy `backend/config/.env.development.example` to `backend/config/.env.development` first, then open http://localhost:5173.
@@ -192,7 +202,7 @@ npm run typecheck:backend
 npm run lint:backend   # ESLint for backend/, tests/ and serverUtils/
 ```
 
-The tests run the real backend app over HTTP against an in-memory MongoDB, a temporary storage directory and, for the S3 path, an in-process S3-compatible server. They need no env file: each test file generates its own throwaway secrets. Tests marked `test.failing` document known bugs and start failing (as a reminder to drop the marker) once the bug is fixed. `tests/fixtures/stored-data-v4` holds data written by myDrive 4.0.2; the tests that load it prove that existing installations' data still opens, and the fixtures must never be regenerated to make a failing test pass.
+The tests run the real backend app over HTTP against an in-memory MongoDB, a temporary storage directory and, for the S3 path, an in-process S3-compatible server. They need no env file: each test file generates its own throwaway secrets, and rate limits are off except in `tests/integration/rate-limit.test.js` and `tests/integration/cors-and-proxy.test.js`. Tests marked `test.failing` document known bugs and start failing (as a reminder to drop the marker) once the bug is fixed. `tests/fixtures/stored-data-v4` holds data written by myDrive 4.0.2; the tests that load it prove that existing installations' data still opens, and the fixtures must never be regenerated to make a failing test pass.
 
 <span id="common-installation-issues"></span>
 

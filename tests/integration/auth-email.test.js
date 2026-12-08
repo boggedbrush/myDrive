@@ -64,9 +64,11 @@ describe("email verification", () => {
     const me = await request().get("/user-service/user-detailed").set("Cookie", cookieHeader(res));
     expect(me.body.emailVerified).toBe(true);
 
-    // Current behaviour: the token is not cleared and verifies again.
+    // Single use: the token is cleared and does not verify (or log in) again.
+    expect(row.emailToken).toBeUndefined();
     const again = await request().patch("/user-service/verify-email").send({ emailToken: token });
-    expect(again.status).toBe(200);
+    expect(again.status).toBe(403);
+    expect(again.headers["set-cookie"]).toBeUndefined();
     // Once verified, resending is refused.
     const resend = await request().patch("/user-service/resend-verify-email").set("Cookie", cookieHeader(res));
     expect(resend.status).toBe(403);
@@ -85,12 +87,20 @@ describe("email verification", () => {
     expect((await request().patch("/user-service/verify-email").send({ emailToken: second })).status).toBe(200);
   });
 
-  test("a garbage token is a 500 (jwt error is not mapped)", async () => {
+  test("a garbage or foreign token is a 403", async () => {
     const res = await request().patch("/user-service/verify-email").send({ emailToken: "garbage" });
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(403);
+    expect(res.text).toBe("Invalid or expired link");
+    const jwt = require("jsonwebtoken");
+    const unknownUser = jwt.sign({ _id: "5f7e5d8d1f962d5a0f5e8a9e", iv: Buffer.alloc(16) }, ctx.env.passwordAccess);
+    const res2 = await request().patch("/user-service/verify-email").send({ emailToken: unknownUser });
+    expect(res2.status).toBe(403);
   });
 
-  test("current behaviour: an unverified user has full access (verification is not enforced server-side)", async () => {
+  // EMAIL_VERIFICATION sends the verification mail and turns on password
+  // reset by mail; the app shows the verification state but does not lock
+  // out unverified accounts, and neither does the server.
+  test("an unverified user has full access (verification is informational)", async () => {
     const created = await request().post("/user-service/create").send({ email: "unverified@example.com", password: "secret-pass" });
     const cookie = cookieHeader(created);
     const up = await uploadFile(cookie, { name: "u.txt", data: Buffer.from("unverified upload") });
@@ -133,8 +143,8 @@ describe("password reset", () => {
 
     const refreshCookie = `refresh-token=${parseSetCookies(created)["refresh-token"].value}`;
     expect((await request().post("/user-service/get-token").set("Cookie", refreshCookie)).status).toBe(401);
-    // Current behaviour: the old access token still works until it expires.
-    expect((await request().get("/user-service/user").set("Cookie", cookie)).status).toBe(200);
+    // The old access token is refused at once.
+    expect((await request().get("/user-service/user").set("Cookie", cookie)).status).toBe(401);
 
     expect((await harness.login({ email: "reset@example.com", password: "old-password" })).res.status).toBe(401);
     const login = await harness.login({ email: "reset@example.com", password: "new-password" });
@@ -154,10 +164,14 @@ describe("password reset", () => {
     expect((await request().patch("/user-service/reset-password").send({ passwordToken: second, password: "y-password" })).status).toBe(200);
   });
 
-  test("unknown email is a 404 with a distinguishable message", async () => {
-    const res = await request().patch("/user-service/send-password-reset").send({ email: "nobody@example.com" });
-    expect(res.status).toBe(404);
-    expect(res.text).toBe("User Not Found Password Reset Email");
+  test("an unknown email gets the same answer as a known one, and no mail", async () => {
+    await request().post("/user-service/create").send({ email: "known@example.com", password: "old-password" });
+    const known = await request().patch("/user-service/send-password-reset").send({ email: "known@example.com" });
+    const unknown = await request().patch("/user-service/send-password-reset").send({ email: "nobody@example.com" });
+    expect(unknown.status).toBe(known.status);
+    expect(unknown.text).toBe(known.text);
+    expect(unknown.status).toBe(200);
+    expect(mailTo("nobody@example.com")).toEqual([]);
   });
 
   test("an expired reset token (after 1 hour) is refused", async () => {
@@ -166,7 +180,8 @@ describe("password reset", () => {
     harness.useFakeDate(Date.now() + 61 * 60 * 1000);
     try {
       const res = await request().patch("/user-service/reset-password").send({ passwordToken: token, password: "z-password" });
-      expect(res.status).toBe(500);
+      expect(res.status).toBe(403);
+      expect(res.text).toBe("Invalid or expired link");
     } finally {
       jest.useRealTimers();
     }

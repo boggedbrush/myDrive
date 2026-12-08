@@ -116,42 +116,77 @@ describe("single file upload and download round trip", () => {
     }
   });
 
-  // Known bug: non-ASCII file names are decoded as latin1 by busboy (its
-  // default parameter charset), so a UTF-8 name is stored as mojibake.
-  test.failing("a file name with non-ASCII characters keeps its name", async () => {
+  test("a file name with non-ASCII characters keeps its name", async () => {
     const name = "résumé ünïcode 文件.txt";
     const upload = await uploadFile(user.cookie, { name, data: Buffer.from("x") });
     expect(upload.status).toBe(200);
     expect(upload.body.filename).toBe(name);
   });
 
-  test("current behaviour: a UTF-8 file name is stored decoded as latin1; the content is intact", async () => {
-    const name = "résumé ünïcode 文件.txt";
+  test("a non-ASCII name is stored and downloaded as UTF-8; the content is intact", async () => {
+    const name = "Ελληνικά 日本語 ñ.txt";
     const data = Buffer.from("unicode name");
     const upload = await uploadFile(user.cookie, { name, data });
     expect(upload.status).toBe(200);
-    const mangled = Buffer.from(name, "utf8").toString("latin1");
-    expect(upload.body.filename).toBe(mangled);
+    expect((await fileDoc(upload.body._id)).filename).toBe(name);
     const download = await getBinary(`/file-service/download/${upload.body._id}`, user.cookie);
     expect(download.body.equals(data)).toBe(true);
-    expect(download.headers["content-disposition"]).toContain(
-      `filename*=UTF-8''${encodeURIComponent(mangled)}`
-    );
+    expect(download.headers["content-disposition"]).toContain(`filename*=UTF-8''${encodeURIComponent(name)}`);
+    const search = await request()
+      .get(`/file-service/list?search=${encodeURIComponent("日本語")}`)
+      .set("Cookie", user.cookie);
+    expect(search.body.map((f) => f.filename)).toEqual([name]);
   });
 
-  test("current behaviour: the upload response is the document as first inserted", async () => {
+  test("names stored by earlier versions are left as they are", async () => {
+    const upload = await uploadFile(user.cookie, { name: "legacy-name.txt", data: Buffer.from("x") });
+    const mangled = Buffer.from("café.txt", "utf8").toString("latin1");
+    await ctx.collections.files.updateOne({ _id: new ctx.mongoose.Types.ObjectId(upload.body._id) }, { $set: { filename: mangled } });
+    const list = await request().get("/file-service/list?search=caf").set("Cookie", user.cookie);
+    expect(list.body.map((f) => f.filename)).toEqual([mangled]);
+  });
+
+  test("the upload response is the final document, without storage paths or key material", async () => {
     const upload = await uploadFile(user.cookie, { name: "response-shape.txt", data: Buffer.from("abc") });
     expect(upload.status).toBe(200);
-    // It still says processingFile: true and exposes the server-side path.
-    expect(upload.body.metadata.processingFile).toBe(true);
-    expect(upload.body.metadata.filePath).toBe(
-      process.env.FS_DIRECTORY + require("path").basename(upload.body.metadata.filePath)
-    );
-    expect(upload.body.metadata.IV).toEqual({ type: "Buffer", data: expect.any(Array) });
     expect(Object.keys(upload.body).sort()).toEqual(["__v", "_id", "filename", "length", "metadata", "uploadDate"]);
+    expect(upload.body.metadata).not.toHaveProperty("processingFile");
+    expect(upload.body.metadata).not.toHaveProperty("filePath");
+    expect(upload.body.metadata).not.toHaveProperty("s3ID");
+    expect(upload.body.metadata).not.toHaveProperty("IV");
+    expect(upload.body.metadata.size).toBe(3);
+    expect(upload.body.metadata.hasThumbnail).toBe(false);
+    const doc = await fileDoc(upload.body._id);
+    expect(doc.metadata.filePath).toBeDefined();
+    expect(doc.metadata.IV).toBeDefined();
   });
 
-  test("current behaviour: two files in one upload request finalise only one of them", async () => {
+  test("no file response carries storage paths or key material", async () => {
+    const upload = await uploadFile(user.cookie, { name: "leak-check.txt", data: Buffer.from("leak") });
+    const id = upload.body._id;
+    const make = await request().patch(`/file-service/make-public/${id}`).set("Cookie", user.cookie);
+    const bodies = [
+      make.body,
+      (await request().get(`/file-service/public/info/${id}/${make.body.token}`)).body,
+      (await request().get(`/file-service/info/${id}`).set("Cookie", user.cookie)).body,
+      (await request().get("/file-service/list").set("Cookie", user.cookie)).body,
+      (await request().get("/file-service/quick-list").set("Cookie", user.cookie)).body,
+      (await request().get("/file-service/suggested-list?search=leak").set("Cookie", user.cookie)).body,
+      (await request().patch("/file-service/rename").set("Cookie", user.cookie).send({ id, title: "leak-check2.txt" })).body,
+      (await request().patch("/file-service/trash").set("Cookie", user.cookie).send({ id })).body,
+      (await request().patch("/file-service/restore").set("Cookie", user.cookie).send({ id })).body,
+      (await request().get("/user-service/user").set("Cookie", user.cookie)).body,
+    ];
+    const text = JSON.stringify(bodies);
+    expect(text).toContain("leak-check");
+    expect(text).not.toContain(process.env.FS_DIRECTORY);
+    for (const key of ["filePath", "s3ID", '"IV"', "privateKey", "publicKey", "password", "emailToken", "passwordResetToken", '"tokens"']) {
+      expect(text).not.toContain(key);
+    }
+  });
+
+  test("two files in one upload request are refused, and nothing is kept", async () => {
+    const before = new Set(harness.storedFileNames());
     const res = await request()
       .post("/file-service/upload")
       .set("Cookie", user.cookie)
@@ -159,20 +194,64 @@ describe("single file upload and download round trip", () => {
       .field("size", "5")
       .attach("file", Buffer.from("first"), "multi-a.txt")
       .attach("file", Buffer.from("second"), "multi-b.txt");
-    expect(res.status).toBe(200);
-    // Whichever part finishes first is answered and finalised.
-    const names = ["multi-a.txt", "multi-b.txt"];
-    expect(names).toContain(res.body.filename);
-    const otherName = names.find((n) => n !== res.body.filename);
-    const other = await harness.waitFor(() => ctx.collections.files.findOne({ filename: otherName }));
-    const answered = await ctx.collections.files.findOne({ filename: res.body.filename });
-    expect(answered.metadata).not.toHaveProperty("processingFile");
-    // The other file is stored but never finalised: it stays marked as
-    // processing (hidden from lists) while counting towards storage usage.
-    expect(other.metadata.processingFile).toBe(true);
-    expect(fs.existsSync(harness.storedPathFor(other))).toBe(true);
+    expect(res.status).toBe(400);
+    expect(res.text).toBe("Upload one file per request");
+    expect(await ctx.collections.files.countDocuments({ filename: { $in: ["multi-a.txt", "multi-b.txt"] } })).toBe(0);
+    await harness.waitFor(() => harness.storedFileNames().every((f) => before.has(f)));
   });
 
+  test("an upload without a file part is a 400", async () => {
+    const res = await request().post("/file-service/upload").set("Cookie", user.cookie).field("parent", "/");
+    expect(res.status).toBe(400);
+    expect(res.text).toBe("No file in the upload");
+    const json = await request().post("/file-service/upload").set("Cookie", user.cookie).send({ parent: "/" });
+    expect(json.status).toBe(400);
+  });
+
+  test("an upload into a folder that does not exist is a 404 and keeps no blob", async () => {
+    const before = new Set(harness.storedFileNames());
+    const res = await uploadFile(user.cookie, { name: "nowhere.txt", data: Buffer.from("x"), parent: "5f7e5d8d1f962d5a0f5e8a9e" });
+    expect(res.status).toBe(404);
+    expect(harness.storedFileNames().filter((f) => !before.has(f))).toEqual([]);
+  });
+
+  test("an upload aborted by the client leaves no blob and no document", async () => {
+    const before = new Set(harness.storedFileNames());
+    const net = require("net");
+    const { port } = ctx.server.address();
+    const boundary = "----abortedboundary";
+    const head = [
+      `--${boundary}`,
+      'Content-Disposition: form-data; name="parent"',
+      "",
+      "/",
+      `--${boundary}`,
+      'Content-Disposition: form-data; name="file"; filename="aborted.bin"',
+      "Content-Type: application/octet-stream",
+      "",
+      "",
+    ].join("\r\n");
+    const socket = net.connect(port, "127.0.0.1");
+    await new Promise((resolve) => socket.on("connect", resolve));
+    socket.write(
+      [
+        "POST /file-service/upload HTTP/1.1",
+        `Host: 127.0.0.1:${port}`,
+        `Cookie: ${user.cookie}`,
+        `Content-Type: multipart/form-data; boundary=${boundary}`,
+        "Content-Length: 10000000",
+        "",
+        "",
+      ].join("\r\n")
+    );
+    socket.write(head);
+    socket.write(deterministicBytes(300000, "aborted"));
+    // Wait until the server has started storing the upload, then cut it.
+    await harness.waitFor(() => harness.storedFileNames().some((f) => !before.has(f)));
+    socket.destroy();
+    await harness.waitFor(() => harness.storedFileNames().every((f) => before.has(f)));
+    expect(await ctx.collections.files.countDocuments({ filename: "aborted.bin" })).toBe(0);
+  });
   test("upload into a folder records the folder as parent", async () => {
     const folder = await createFolder(user.cookie, "upload-target");
     const data = Buffer.from("in a folder");
@@ -250,15 +329,14 @@ describe("video streaming with ranges", () => {
   test("open-ended range", () => expectRange("bytes=70001-", 70001, size - 1));
   test("open-ended range from 0 (whole file)", () => expectRange("bytes=0-", 0, size - 1));
 
-  // Known bug: a closed range that starts off a 16-byte boundary and is
-  // shorter than the first chunk read from storage (64 KiB on the
-  // filesystem) sends more bytes than its Content-Length: the first
-  // decrypted chunk is trimmed at the start but not at the end.
-  test.failing("short unaligned closed range is cut to its length", () =>
+  test("short unaligned closed range is cut to its length", () =>
     expectRange("bytes=1000-50005", 1000, 50005)
   );
+  test("single byte in the middle of a block", () => expectRange("bytes=1009-1009", 1009, 1009));
+  test("range ending past the end is cut to the end", () => expectRange(`bytes=${size - 10}-${size + 500}`, size - 10, size - 1));
+  test("suffix range", () => expectRange("bytes=-100", size - 100, size - 1));
 
-  test("current behaviour: short unaligned closed range writes past its Content-Length", async () => {
+  test("a short unaligned closed range writes exactly its Content-Length", async () => {
     const raw = await harness.rawGet(`/file-service/stream-video/${fileId}`, {
       Cookie: videoCookie,
       Range: "bytes=1000-1009",
@@ -267,37 +345,39 @@ describe("video streaming with ranges", () => {
     expect(raw.statusLine).toBe("HTTP/1.1 206 Partial Content");
     expect(raw.headers["content-length"]).toBe("10");
     expect(raw.headers["content-range"]).toBe(`bytes 1000-1009/${size}`);
-    // The declared 10 bytes are correct, but the server keeps writing.
-    expect(raw.body.subarray(0, 10).equals(plaintext.subarray(1000, 1010))).toBe(true);
-    expect(raw.body.length).toBeGreaterThan(10);
-    expect(raw.body.equals(plaintext.subarray(1000, 1000 + raw.body.length))).toBe(true);
+    expect(raw.body.equals(plaintext.subarray(1000, 1010))).toBe(true);
   });
 
-  // Known bug: a range starting beyond the end of the file is answered with
-  // 206 and an impossible Content-Range instead of 416.
-  test.failing("range past the end of the file is rejected with 416", async () => {
+  test("range past the end of the file is rejected with 416", async () => {
     const res = await getRange(`bytes=${size + 10}-${size + 20}`);
     expect(res.status).toBe(416);
+    expect(res.headers["content-range"]).toBe(`bytes */${size}`);
   });
 
-  // Known bug: a request without a Range header crashes the handler
-  // (headers.range is read unguarded) and gets a 500.
-  test.failing("request without Range header is answered (200 or 206)", async () => {
+  test("request without Range header is answered (200 or 206)", async () => {
     const res = await getRange(undefined);
     expect([200, 206]).toContain(res.status);
   });
 
-  test("current behaviour: request without Range header gets 500", async () => {
+  test("request without Range header gets 200 with the whole file", async () => {
     const res = await getRange(undefined);
-    expect(res.status).toBe(500);
-    expect(res.body.toString()).toBe("Server error");
+    expect(res.status).toBe(200);
+    expect(res.headers["content-length"]).toBe(String(size));
+    expect(res.headers["accept-ranges"]).toBe("bytes");
+    expect(res.headers["content-range"]).toBeUndefined();
+    expect(res.body.equals(plaintext)).toBe(true);
   });
 
-  // Known bug: a syntactically invalid Range header is not rejected with
-  // 416 (start parses as NaN).
-  test.failing("invalid Range header is rejected with 416", async () => {
+  test("invalid Range header is rejected with 416", async () => {
     const res = await getRange("bytes=abc-def");
     expect(res.status).toBe(416);
+    expect(res.headers["content-range"]).toBe(`bytes */${size}`);
+  });
+
+  test.each(["bytes=500-400", "items=0-10", "bytes=0-1,5-6", "bytes=-0"])("unsatisfiable or unsupported %s is a 416", async (range) => {
+    const res = await getRange(range);
+    expect(res.status).toBe(416);
+    expect(res.headers["content-range"]).toBe(`bytes */${size}`);
   });
 
   test("stream endpoint requires the video cookie, not the access token", async () => {
@@ -349,17 +429,15 @@ describe("image thumbnails", () => {
     thumbnailID = (await fileDoc(upload.body._id)).metadata.thumbnailID;
   });
 
-  // Known bug: the upload response is the document from before the
-  // thumbnail was attached (setThumbnail returns the pre-update document).
-  test.failing("upload response reports the thumbnail", () => {
+  test("upload response reports the thumbnail", () => {
     expect(upload.body.metadata.hasThumbnail).toBe(true);
   });
 
   test("upload of an image stores an encrypted 300px-wide thumbnail", async () => {
-    expect(upload.body.metadata.hasThumbnail).toBe(false);
     const doc = await fileDoc(upload.body._id);
     expect(doc.metadata.hasThumbnail).toBe(true);
     expect(doc.metadata.thumbnailID).toBe(thumbnailID);
+    expect(upload.body.metadata.thumbnailID).toBe(thumbnailID);
     expect(thumbnailID).toMatch(/^[0-9a-f]{24}$/);
 
     const thumbDoc = await ctx.collections.thumbnails.findOne({
@@ -409,30 +487,22 @@ describe("image thumbnails", () => {
     expect(doc.metadata.thumbnailID).toBe("");
   });
 
-  // Known bug: when sharp cannot read an "image", an empty thumbnail is
-  // still stored and attached to the file.
-  test.failing("a corrupt image gets no thumbnail", async () => {
+  test("a corrupt image gets no thumbnail", async () => {
+    const before = new Set(harness.storedFileNames());
+    const thumbsBefore = await ctx.collections.thumbnails.countDocuments({});
     const res = await uploadFile(user.cookie, { name: "corrupt-a.jpg", data: Buffer.from("not really a jpeg") });
     expect(res.status).toBe(200);
-    // The empty thumbnail is attached shortly after the response; give it
-    // two seconds to appear.
+    // The thumbnail is made before the response; nothing may appear later.
     const attached = await harness
-      .waitFor(async () => (await fileDoc(res.body._id)).metadata.hasThumbnail, 2000)
+      .waitFor(async () => (await fileDoc(res.body._id)).metadata.hasThumbnail, 1000)
       .then(() => true, () => false);
     expect(attached).toBe(false);
-  });
-
-  test("current behaviour: a corrupt image upload succeeds with an empty thumbnail attached", async () => {
-    const res = await uploadFile(user.cookie, { name: "corrupt-b.jpg", data: Buffer.from("not really a jpeg") });
-    expect(res.status).toBe(200);
-    const doc = await harness.waitFor(async () => {
-      const d = await fileDoc(res.body._id);
-      return d.metadata.hasThumbnail ? d : null;
-    });
-    const thumb = await getBinary(`/file-service/thumbnail/${doc.metadata.thumbnailID}`, user.cookie);
-    expect(thumb.status).toBe(200);
-    expect(thumb.body.length).toBe(0);
-    const download = await getBinary(`/file-service/download/${doc._id}`, user.cookie);
+    expect(await ctx.collections.thumbnails.countDocuments({})).toBe(thumbsBefore);
+    // Only the file's own blob was added; the partial thumbnail was removed.
+    expect(harness.storedFileNames().filter((f) => !before.has(f))).toEqual([
+      require("path").basename((await fileDoc(res.body._id)).metadata.filePath),
+    ]);
+    const download = await getBinary(`/file-service/download/${res.body._id}`, user.cookie);
     expect(download.body.toString()).toBe("not really a jpeg");
   });
 });
@@ -464,6 +534,30 @@ describe("folder upload with nested paths", () => {
     expect(byName.other.parent).toBe(album);
     expect(byName.deeper.parent).toBe(sub);
     expect(byName.deeper.parentList).toEqual(["/", album, sub]);
+  });
+
+  test("non-ASCII folder and file names keep their names", async () => {
+    const res = await uploadFolder(user.cookie, [{ path: "Données/sous-dossier/über 文件.txt", data: Buffer.from("u") }]);
+    expect(res.status).toBe(200);
+    const root = await ctx.collections.folders.findOne({ owner: user.id, name: "Données" });
+    expect(root).not.toBeNull();
+    const sub = await ctx.collections.folders.findOne({ owner: user.id, parent: root._id.toString() });
+    expect(sub.name).toBe("sous-dossier");
+    const doc = await ctx.collections.files.findOne({ "metadata.owner": user.id, "metadata.parent": sub._id.toString() });
+    expect(doc.filename).toBe("über 文件.txt");
+  });
+
+  test("a folder upload with an invalid path is a 400 and keeps nothing", async () => {
+    const before = new Set(harness.storedFileNames());
+    const foldersBefore = await ctx.collections.folders.countDocuments({ owner: user.id });
+    const res = await uploadFolder(user.cookie, [
+      { path: "Good/fine.txt", data: Buffer.from("fine") },
+      { path: "no-folder.txt", data: Buffer.from("bad") },
+    ]);
+    expect(res.status).toBe(400);
+    await harness.waitFor(() => harness.storedFileNames().every((f) => before.has(f)));
+    expect(await ctx.collections.folders.countDocuments({ owner: user.id })).toBe(foldersBefore);
+    expect(await ctx.collections.files.countDocuments({ filename: "fine.txt" })).toBe(0);
   });
 
   test("puts each file in its folder and every file round-trips", async () => {
@@ -548,24 +642,35 @@ describe("ZIP download", () => {
     expect(Object.values(entries).map((b) => b.toString()).sort()).toEqual(["one", "two"]);
   });
 
-  // Known bug: any failing ZIP task (unknown folder id, missing blob) is
-  // swallowed by the queue worker, which then never completes, so the
-  // response never ends.
-  test.failing("a ZIP request naming an unknown folder answers promptly", async () => {
+  test("a ZIP request naming an unknown folder answers promptly", async () => {
     const res = await getBinary("/folder-service/download-zip?folderIDs[]=5f7e5d8d1f962d5a0f5e8a9e", user.cookie).timeout(3000);
-    expect(res.status).toBeGreaterThanOrEqual(200);
+    expect(res.status).toBe(404);
   });
 
-  test("current behaviour: a ZIP whose file blob is missing never finishes", async () => {
+  test("a ZIP request naming an unknown file is a 404", async () => {
+    const res = await getBinary("/folder-service/download-zip?fileIDs[]=5f7e5d8d1f962d5a0f5e8a9e", user.cookie).timeout(3000);
+    expect(res.status).toBe(404);
+  });
+
+  test("a ZIP whose file blob is missing is a 500 naming the file, not a truncated archive", async () => {
     const up = await uploadFile(user.cookie, { name: "vanishing.txt", data: Buffer.from("gone") });
     fs.rmSync(harness.storedPathFor(await fileDoc(up.body._id)));
-    const outcome = await getBinary(`/folder-service/download-zip?fileIDs[]=${up.body._id}`, user.cookie)
-      .timeout(1500)
-      .then(() => "answered", (e) => (e.timeout ? "timed out" : `error ${e.message}`));
-    expect(outcome).toBe("timed out");
+    const res = await getBinary(`/folder-service/download-zip?fileIDs[]=${up.body._id}&folderIDs[]=${tree.rootFolder._id}`, user.cookie).timeout(3000);
+    expect(res.status).toBe(500);
+    expect(res.headers["content-type"]).not.toBe("application/zip");
+    expect(res.body.toString()).toBe('The stored data of "vanishing.txt" is missing');
   });
 
-  test("current behaviour: downloading a file whose blob is missing is a 500", async () => {
+  test("a ZIP of a folder leaves out files trashed separately", async () => {
+    const folder = await createFolder(user.cookie, "zip-trash");
+    await uploadFile(user.cookie, { name: "kept.txt", data: Buffer.from("kept"), parent: folder._id });
+    const gone = await uploadFile(user.cookie, { name: "binned.txt", data: Buffer.from("binned"), parent: folder._id });
+    await request().patch("/file-service/trash").set("Cookie", user.cookie).send({ id: gone.body._id });
+    const res = await getBinary(`/folder-service/download-zip?folderIDs[]=${folder._id}`, user.cookie);
+    expect(Object.keys(unzip(res.body))).toEqual(["zip-trash/kept.txt"]);
+  });
+
+  test("downloading a file whose blob is missing is a 500", async () => {
     const up = await uploadFile(user.cookie, { name: "vanishing2.txt", data: Buffer.from("gone") });
     fs.rmSync(harness.storedPathFor(await fileDoc(up.body._id)));
     const res = await getBinary(`/file-service/download/${up.body._id}`, user.cookie);

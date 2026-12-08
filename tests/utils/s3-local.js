@@ -54,6 +54,17 @@ const startS3 = async (bucket) => {
       const res = await rawGet(`/${bucket}/${encodeURIComponent(key)}`);
       return res.status === 200 ? res.body : null;
     },
+    /** Deletes an object behind the app's back (a missing-blob case). */
+    deleteObject: (key) =>
+      new Promise((resolve, reject) => {
+        http
+          .request({ host: "127.0.0.1", port, path: `/${bucket}/${encodeURIComponent(key)}`, method: "DELETE" }, (res) => {
+            res.resume();
+            res.on("end", () => resolve(res.statusCode));
+          })
+          .on("error", reject)
+          .end();
+      }),
     close: async () => {
       await server.close();
       fs.rmSync(directory, { recursive: true, force: true });
