@@ -194,7 +194,6 @@ const PhotoViewerPopup: React.FC<PhotoViewerPopupProps> = memo((props) => {
       // Always release the stream token when the video closes or changes.
       deleteVideoTokenAPI().catch(() => {});
       // The ref is nulled on unmount, so keep the last mounted element.
-      // eslint-disable-next-line react-hooks/exhaustive-deps
       const el = lastVideoEl.current;
       if (el) {
         el.pause();
