@@ -74,6 +74,7 @@ export const useMoveFolders = (
   parent: string,
   search: string,
   folderIDs?: string[],
+  enabled = true,
 ) => {
   const params = useParams();
   const moveFoldersQuery = useQuery({
@@ -87,6 +88,7 @@ export const useMoveFolders = (
       },
     ],
     queryFn: getMoveFolderListAPI,
+    enabled,
   });
 
   return { ...moveFoldersQuery };

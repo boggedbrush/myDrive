@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAppDispatch, useAppSelector } from "../../hooks/store";
 import { useMoveFolders } from "../../hooks/folders";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { getFolderInfoAPI } from "../../api/foldersAPI";
 import { FolderInterface } from "../../types/folders";
 import { resetMoveModal } from "../../reducers/selected";
@@ -23,8 +23,12 @@ import { SelectionItem } from "../../reducers/selected";
 const MoverPopup = () => {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [parent, setParent] = useState<FolderInterface | null>(null);
-  const [parentList, setParentList] = useState<FolderInterface[]>([]);
+  // Folders from My Drive down to the one being browsed. Null until the
+  // starting location is known; once the user navigates it overrides the
+  // starting chain.
+  const [navigatedPath, setNavigatedPath] = useState<FolderInterface[] | null>(
+    null,
+  );
   const [selectedFolder, setSelectedFolder] = useState<FolderInterface | null>(
     null,
   );
@@ -50,10 +54,63 @@ const MoverPopup = () => {
     [multiSelectMode, multiSelectMap, folder, file],
   );
 
+  // The item's current parent (or the selection's, when they all share one).
+  // The dialog opens there, like Drive, with that location shown.
+  const parentIds = multiSelectMode
+    ? Array.from(
+        new Set(
+          Object.values(multiSelectMap).map((item) =>
+            item.folder
+              ? item.folder.parent
+              : item.file?.metadata.parent || "/",
+          ),
+        ),
+      )
+    : [file?.metadata.parent || folder?.parent || params.id || "/"];
+  // Only meaningful when every item comes from the same folder.
+  const currentParentId = parentIds.length === 1 ? parentIds[0] : null;
+  const startId =
+    currentParentId && currentParentId !== "/" ? currentParentId : null;
+
+  const { data: currentFolder, isError: currentFolderFailed } = useQuery({
+    queryKey: ["folder", { id: startId || undefined }],
+    queryFn: getFolderInfoAPI,
+    enabled: !!startId,
+  });
+  const ancestorIds = (
+    (currentFolder as FolderInterface | null | undefined)?.parentList || []
+  ).filter((id) => id && id !== "/");
+  const ancestorQueries = useQueries({
+    queries: ancestorIds.map((id) => ({
+      queryKey: ["folder", { id }] as [string, { id: string }],
+      queryFn: getFolderInfoAPI,
+      staleTime: 60_000,
+    })),
+  });
+
+  const startPath = useMemo<FolderInterface[] | null>(() => {
+    if (!startId) return [];
+    if (currentFolderFailed) return [];
+    const info = currentFolder as FolderInterface | null | undefined;
+    if (!info) return null;
+    if (ancestorQueries.some((query) => query.isPending)) return null;
+    const ancestors = ancestorQueries
+      .map((query) => query.data as FolderInterface | null | undefined)
+      .filter((item): item is FolderInterface => !!item);
+    // A missing ancestor would make the chain lie; start at the folder alone.
+    return ancestors.length === ancestorIds.length
+      ? [...ancestors, info]
+      : [info];
+  }, [startId, currentFolderFailed, currentFolder, ancestorQueries, ancestorIds.length]);
+
+  const path = navigatedPath ?? startPath;
+  const parent = path && path.length ? path[path.length - 1] : null;
+
   const { data: folderList, isLoading: isLoadingFolders } = useMoveFolders(
     parent?._id || "/",
     debouncedSearch,
     foldersToMove,
+    path !== null,
   );
 
   const debouncedSetSearchText = useMemo(
@@ -71,8 +128,7 @@ const MoverPopup = () => {
   const drillInto = (folder: FolderInterface) => {
     setSearch("");
     setDebouncedSearch("");
-    setParentList([...parentList, folder]);
-    setParent(folder);
+    setNavigatedPath([...(path ?? []), folder]);
     setSelectedFolder(null);
   };
 
@@ -83,24 +139,17 @@ const MoverPopup = () => {
   };
 
   const onBackClick = () => {
-    if (!parent) return;
+    if (!path || path.length === 0) return;
     setSearch("");
     setDebouncedSearch("");
-    const newParentList = parentList.slice(0, parentList.length - 1);
-    if (newParentList.length === 0) {
-      setParent(null);
-      setParentList([]);
-    } else {
-      setParentList(newParentList);
-      setParent(newParentList[newParentList.length - 1]);
-    }
+    setNavigatedPath(path.slice(0, -1));
+    setSelectedFolder(null);
   };
 
   const onHomeClick = () => {
     setSearch("");
     setDebouncedSearch("");
-    setParent(null);
-    setParentList([]);
+    setNavigatedPath([]);
     setSelectedFolder(null);
   };
 
@@ -141,29 +190,14 @@ const MoverPopup = () => {
       ? `Move ${itemCount} items`
       : `Move \u201c${itemName}\u201d`;
 
-  const parentIds = multiSelectMode
-    ? Array.from(
-        new Set(
-          Object.values(multiSelectMap).map((item) =>
-            item.folder
-              ? item.folder.parent
-              : item.file?.metadata.parent || "/",
-          ),
-        ),
-      )
-    : [file?.metadata.parent || folder?.parent || params.id || "/"];
-  // Only meaningful when every item comes from the same folder.
-  const currentParentId = parentIds.length === 1 ? parentIds[0] : null;
   const destinationId = selectedFolder?._id || parent?._id || "/";
   const destinationName = selectedFolder?.name || parent?.name || "My Drive";
-  const { data: currentFolder } = useQuery({
-    queryKey: ["folder", { id: currentParentId || undefined }],
-    queryFn: getFolderInfoAPI,
-    enabled: !!currentParentId && currentParentId !== "/",
-  });
   const currentLocationName =
-    currentParentId === "/" ? "My Drive" : currentFolder?.name;
-  const canMove = destinationId !== currentParentId && !isLoadingMove;
+    currentParentId === "/"
+      ? "My Drive"
+      : (currentFolder as FolderInterface | null | undefined)?.name;
+  const canMove =
+    path !== null && destinationId !== currentParentId && !isLoadingMove;
 
   return (
     <Dialog
@@ -232,7 +266,7 @@ const MoverPopup = () => {
         )}
       </div>
       <div className="mover-dialog__list" role="listbox" aria-label="Folders">
-        {isLoadingFolders ? (
+        {path === null || isLoadingFolders ? (
           <div className="mover-dialog__empty">
             <CircularProgress size={32} />
           </div>
