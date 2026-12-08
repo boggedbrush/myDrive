@@ -33,9 +33,11 @@ import { invalidateDriveQueries } from "./itemMutations";
 export const useFiles = (enabled = true) => {
   const params = useParams();
   // TODO: Remove any
-  const sortBy = useAppSelector((state) => state.filter.sortBy);
+  const browserSortBy = useAppSelector((state) => state.filter.sortBy);
+  const mediaSortBy = useAppSelector((state) => state.filter.mediaSortBy);
   const mediaFilter = useAppSelector((state) => state.filter.mediaFilter);
   const { isTrash, isMedia, isRecent, isStorage } = useUtils();
+  const sortBy = isMedia ? mediaSortBy : browserSortBy;
   const limit = isMedia || isStorage ? 100 : 50;
   const effectiveSortBy = isRecent
     ? "date_desc"

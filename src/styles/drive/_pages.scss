@@ -880,3 +880,58 @@
   gap: 20px;
   padding-top: 8px;
 }
+
+// ---- Lazy-load states (LazyBoundary) -----------------------------------------
+.lazy-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-primary);
+
+  // Whole page: same surface as the app, so loading does not flash.
+  &--page {
+    width: 100vw;
+    height: 100dvh;
+    background: var(--color-background);
+  }
+
+  // The public download page is always dark.
+  &--public {
+    background: #1f1f1f;
+    color: #a8c7fa;
+  }
+
+  // Overlays: a spinner on the scrim position, not blocking the page behind
+  // until the real overlay arrives.
+  &--overlay {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-dialog);
+    pointer-events: none;
+  }
+
+  &--error {
+    flex-direction: column;
+    gap: 12px;
+    padding: 24px;
+    color: var(--color-on-surface-variant);
+    text-align: center;
+  }
+
+  &--region.lazy-fallback--error {
+    min-height: 320px;
+    flex: 1;
+  }
+}
+
+.lazy-fallback__title {
+  margin: 0;
+  color: var(--color-on-surface);
+  font: var(--type-title-large);
+}
+
+.lazy-fallback__text {
+  max-width: 360px;
+  margin: 0 0 8px;
+  font: var(--type-body-medium);
+}

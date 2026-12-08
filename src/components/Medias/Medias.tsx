@@ -5,7 +5,11 @@ import { useFiles } from "../../hooks/files";
 import MultiSelectBar from "../MultiSelectBar/MultiSelectBar";
 import { useInfiniteScroll } from "../../hooks/infiniteScroll";
 import { useAppDispatch, useAppSelector } from "../../hooks/store";
-import { setMediaFilter, setSortBy } from "../../reducers/filter";
+import {
+  MEDIA_SORT_STORAGE_KEY,
+  setMediaFilter,
+  setMediaSortBy,
+} from "../../reducers/filter";
 import { removeNavigationMap, resetMultiSelect } from "../../reducers/selected";
 import { FileInterface } from "../../types/file";
 import { Chip, CircularProgress, Icon, Skeleton } from "../ui";
@@ -64,7 +68,7 @@ const Medias = memo(
     } = useFiles();
     const { sentinelRef, reachedIntersect } = useInfiniteScroll();
     const { pathname } = useLocation();
-    const sortBy = useAppSelector((state) => state.filter.sortBy);
+    const sortBy = useAppSelector((state) => state.filter.mediaSortBy);
     const mediaFilter = useAppSelector((state) => state.filter.mediaFilter);
     const navigationMap = useAppSelector(
       (state) => state.selected.navigationMap[pathname]
@@ -115,7 +119,12 @@ const Medias = memo(
         }
       }
 
-      dispatch(setSortBy(newSortBy));
+      dispatch(setMediaSortBy(newSortBy));
+      try {
+        window.localStorage.setItem(MEDIA_SORT_STORAGE_KEY, newSortBy);
+      } catch {
+        // Not remembered when storage is unavailable.
+      }
     };
 
     // Date headings only make sense when the list is ordered by date.

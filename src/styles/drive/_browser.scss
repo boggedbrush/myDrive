@@ -166,9 +166,34 @@
 // Breadcrumbs (ParentBar)
 // ---------------------------------------------------------------------------
 .browser-crumbs {
+  position: relative;
   display: flex;
+  width: 100%;
   min-width: 0;
   align-items: center;
+}
+
+// Hidden copy of the path at natural width; ParentBar measures it to decide
+// how many ancestors fit. Out of flow, invisible, not focusable.
+.browser-crumbs__measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  margin: 0 0 0 -12px;
+  padding: 0;
+  visibility: hidden;
+  pointer-events: none;
+  list-style: none;
+  white-space: nowrap;
+
+  > li {
+    flex: none;
+  }
+
+  .browser-crumb {
+    max-width: none;
+  }
 }
 
 .browser-crumbs__back {
@@ -194,10 +219,11 @@
   }
 }
 
+// Ancestors never shrink or truncate: when they do not fit they collapse into
+// the overflow menu instead (see ParentBar).
 .browser-crumbs__ancestor {
   display: flex;
-  min-width: 0;
-  flex: 0 1 auto;
+  flex: none;
   align-items: center;
 
   @include mobile {
@@ -221,7 +247,6 @@
   display: inline-flex;
   height: 40px;
   min-width: 0;
-  max-width: 220px;
   align-items: center;
   padding: 0 12px;
   border-radius: var(--shape-full);
