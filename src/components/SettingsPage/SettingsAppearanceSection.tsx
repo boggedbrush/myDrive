@@ -30,7 +30,7 @@ const SettingsAppearanceSection = () => {
       <h2 className="settings-section__title">Appearance</h2>
       <SettingsGroup title="Theme">
         <SettingsRow
-          label="Theme"
+          label="Color scheme"
           description="Choose how myDrive looks on this device"
           stacked
         >

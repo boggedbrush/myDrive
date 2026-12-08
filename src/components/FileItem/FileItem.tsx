@@ -1,308 +1,162 @@
-import capitalize from "../../utils/capitalize";
-import React, { memo, useMemo, useRef, useState } from "react";
-import ContextMenu from "../ContextMenu/ContextMenu";
-import { useContextMenu } from "../../hooks/contextMenu";
+import React, { memo, useMemo, useState } from "react";
 import classNames from "classnames";
-import { getFileColor, getFileExtension } from "../../utils/files";
-import bytes from "bytes";
-import { useAppDispatch, useAppSelector } from "../../hooks/store";
-import { setMainSelect, setMultiSelectMode } from "../../reducers/selected";
-import PlayButtonIcon from "../../icons/PlayIcon";
-import { setPopupSelect } from "../../reducers/selected";
-import ActionsIcon from "../../icons/ActionsIcon";
+import { useAppSelector } from "../../hooks/store";
 import { FileInterface } from "../../types/file";
 import getBackendURL from "../../utils/getBackendURL";
-import dayjs from "dayjs";
-import CalendarIcon from "../../icons/CalendarIcon";
-import ClockIcon from "../../icons/ClockIcon";
-import StorageIcon from "../../icons/StorageIcon";
 import { useUtils } from "../../hooks/utils";
+import { FileTypeIcon, Icon } from "../ui";
+import { fileToItem } from "../BrowserContext/BrowserContext";
+import {
+  ItemContextMenu,
+  ItemLayout,
+  ItemMoreButton,
+  ItemQuickActions,
+  OwnerMe,
+  useBrowserItem,
+} from "../BrowserContext/BrowserItemParts";
+import {
+  formatBrowserDate,
+  formatBrowserDateLong,
+  formatBrowserSize,
+} from "../BrowserContext/browserFormat";
 
 interface FileItemProps {
   file: FileInterface;
+  /** Storage page row (size column prominent). */
   storageListMode?: boolean;
+  /** Defaults to the list/grid preference. */
+  layout?: ItemLayout;
+  /** Home "Suggested files" item. */
+  quick?: boolean;
 }
 
+/** Thumbnail with the large type icon as fallback (grid cards). */
+export const FilePreview = ({ file }: { file: FileInterface }) => {
+  const loadThumbnailsDisabled = useAppSelector(
+    (state) => state.general.loadThumbnailsDisabled
+  );
+  const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const hasThumbnail =
+    file.metadata.hasThumbnail && !loadThumbnailsDisabled && !failed;
+  const thumbnailURL = `${getBackendURL()}/file-service/thumbnail/${file.metadata.thumbnailID}`;
+
+  return (
+    <div className="browser-card__preview">
+      {hasThumbnail && (
+        <img
+          className={classNames("browser-card__thumb disable-force-touch", {
+            "browser-card__thumb--loaded": loaded,
+          })}
+          src={thumbnailURL}
+          alt=""
+          draggable={false}
+          onLoad={() => setLoaded(true)}
+          onError={() => setFailed(true)}
+        />
+      )}
+      {(!hasThumbnail || !loaded) && (
+        <span className="browser-card__type-preview" aria-hidden="true">
+          <FileTypeIcon filename={file.filename} size={64} />
+        </span>
+      )}
+      {file.metadata.isVideo && loaded && (
+        <span className="browser-card__play" aria-hidden="true">
+          <Icon name="play" filled size={28} />
+        </span>
+      )}
+    </div>
+  );
+};
+
 const FileItem: React.FC<FileItemProps> = memo((props) => {
-  const { file } = props;
-  const { isStorage } = useUtils();
-  const elementSelected = useAppSelector((state) => {
-    if (state.selected.mainSection.type !== "file") return false;
-    return state.selected.mainSection.id === file._id;
-  });
-  const elementMultiSelected = useAppSelector((state) => {
-    if (!state.selected.multiSelectMode) return false;
-    const selected = state.selected.multiSelectMap[file._id];
-    return selected && selected.type === "file";
-  });
-  const multiSelectMode = useAppSelector(
-    (state) => state.selected.multiSelectMode
-  );
+  const { file, storageListMode, quick } = props;
   const listView = useAppSelector((state) => state.general.listView);
-  const thumbnailURL = `${getBackendURL()}/file-service/thumbnail/${
-    file.metadata.thumbnailID
-  }`;
-  const hasThumbnail = file.metadata.hasThumbnail;
-  const [thumbnailLoaded, setThumbnailLoaded] = useState(false);
-  const dispatch = useAppDispatch();
-  const lastSelected = useRef(0);
-  const {
-    onContextMenu,
-    closeContextMenu,
-    onTouchStart,
-    onTouchMove,
-    onTouchEnd,
-    clickStopPropagation,
-    ...contextMenuState
-  } = useContextMenu();
-  const fileExtension = getFileExtension(file.filename, listView ? 3 : 4);
+  const { isStorage } = useUtils();
+  const layout: ItemLayout =
+    props.layout || (storageListMode || listView ? "list" : "grid");
+  const item = useMemo(() => fileToItem(file, !!quick), [file, quick]);
+  const { rootProps, selected, dropTarget, dragging, openMenuFromButton, menu } =
+    useBrowserItem(item, layout);
 
-  const imageColor = getFileColor(file.filename);
+  const modified = formatBrowserDate(file.uploadDate);
+  const modifiedLong = formatBrowserDateLong(file.uploadDate);
+  const size = formatBrowserSize(file.metadata.size ?? file.length);
 
-  const formattedFilename = capitalize(file.filename);
-
-  const formattedCreatedDate = useMemo(
-    () => dayjs(file.uploadDate).format("MM/DD/YY hh:mma"),
-    [file.uploadDate]
-  );
-
-  const fileClick = (e: React.MouseEvent<HTMLDivElement, MouseEvent>) => {
-    const multiSelectKey = e.metaKey || e.ctrlKey;
-
-    if (multiSelectMode || multiSelectKey) {
-      dispatch(
-        setMultiSelectMode([
-          {
-            type: "file",
-            id: file._id,
-            file: file,
-            folder: null,
-          },
-        ])
-      );
-      return;
-    }
-
-    const currentDate = Date.now();
-
-    if (!elementSelected) {
-      dispatch(
-        setMainSelect({ file, id: file._id, type: "file", folder: null })
-      );
-      lastSelected.current = Date.now();
-      return;
-    }
-
-    if (currentDate - lastSelected.current < 1500) {
-      dispatch(setPopupSelect({ type: "file", file }));
-    }
-
-    lastSelected.current = Date.now();
-  };
-
-  if (props.storageListMode) {
-    return (
-      <tr
-        className={classNames("drive-file-row drive-storage-file-row", {
-          "drive-file-row--selected": elementSelected || elementMultiSelected,
-        })}
-        onClick={fileClick}
-        onContextMenu={onContextMenu}
-        onTouchStart={onTouchStart}
-        onTouchMove={onTouchMove}
-        onTouchEnd={onTouchEnd}
-      >
-        <td>
-          <div className="drive-storage-file-row__name">
-            <span style={{ backgroundColor: imageColor }}>
-              {fileExtension.slice(0, 3)}
-            </span>
-            <p title={formattedFilename}>{formattedFilename}</p>
-          </div>
-        </td>
-        <td>{bytes(file.length)}</td>
-        <td>
-          <div className="drive-storage-file-row__actions">
-            {contextMenuState.selected && (
-              <div onClick={clickStopPropagation}>
-                <ContextMenu
-                  quickItemMode={false}
-                  contextSelected={contextMenuState}
-                  closeContext={closeContextMenu}
-                  file={file}
-                />
-              </div>
-            )}
-            <button
-              type="button"
-              className="drive-card-action"
-              aria-label={`Actions for ${formattedFilename}`}
-              onClick={onContextMenu}
-            >
-              <ActionsIcon />
-            </button>
-          </div>
-        </td>
-      </tr>
-    );
-  }
-
-  if (listView) {
-    return (
-      <tr
-        className={classNames(
-          "drive-file-row text-[14px] font-normal",
-          !elementSelected && !elementMultiSelected
-            ? ""
-            : "drive-file-row--selected animate"
-        )}
-        onClick={fileClick}
-        onContextMenu={onContextMenu}
-        onTouchStart={onTouchStart}
-        onTouchMove={onTouchMove}
-        onTouchEnd={onTouchEnd}
-      >
-        {/* <ContextMenu parent={props.metadata.parent} contextSelected={props.state.contextSelected} closeContext={props.closeContext} downloadFile={props.downloadFile} file={props} changeEditNameMode={props.changeEditNameMode} closeEditNameMode={props.closeEditNameMode} changeDeleteMode={props.changeDeleteMode} startMovingFile={props.startMovingFile}/> */}
-        <td className="p-5">
-          <div className="flex items-center fileTextXL:w-[560px] w-[60px] xxs:w-[160px] xs:w-[260px] fileTextXSM:w-[460px] fileTextLG:w-[440px] fileTextMD:w-[240px] desktopMode:w-[160px]">
-            <span className="inline-flex items-center mr-[15px] max-w-[27px] min-w-[27px] min-h-[27px] max-h-[27px]">
-              <div
-                className="h-7 w-7 bg-red-500 rounded-md flex flex-row justify-center items-center"
-                style={{ background: imageColor }}
-              >
-                <span className="font-semibold text-[9.5px] text-white">
-                  {fileExtension}
-                </span>
-              </div>
-            </span>
-            <p className="m-0 max-h-[30px] overflow-hidden whitespace-nowrap text-ellipsis block">
-              {formattedFilename}
-            </p>
-          </div>
-        </td>
-        <td className="p-5 hidden fileListShowDetails:table-cell">
-          <p className="text-center">{bytes(props.file.length)}</p>
-        </td>
-        <td className="p-5 hidden fileListShowDetails:table-cell">
-          <p className="text-center whitespace-nowrap">
-            {formattedCreatedDate}
-          </p>
-        </td>
-        <td>
-          <div className="flex justify-center items-center">
-            {contextMenuState.selected && (
-              <div onClick={clickStopPropagation}>
-                <ContextMenu
-                  quickItemMode={false}
-                  contextSelected={contextMenuState}
-                  closeContext={closeContextMenu}
-                  file={file}
-                />
-              </div>
-            )}
-
-            {/* <ContextMenu parent={props.metadata.parent} contextSelected={props.state.contextSelected} closeContext={props.closeContext} downloadFile={props.downloadFile} file={props} changeEditNameMode={props.changeEditNameMode} closeEditNameMode={props.closeEditNameMode} changeDeleteMode={props.changeDeleteMode} startMovingFile={props.startMovingFile}/> */}
-
-            <button
-              type="button"
-              className="drive-card-action"
-              aria-label={`Actions for ${formattedFilename}`}
-              onClick={onContextMenu}
-            >
-              <ActionsIcon />
-            </button>
-          </div>
-        </td>
-      </tr>
-    );
-  } else {
+  if (layout === "list") {
+    const storage = storageListMode || isStorage;
     return (
       <div
-        className={classNames(
-          "drive-file-card cursor-pointer",
-          elementSelected || elementMultiSelected
-            ? "drive-file-card--selected"
-            : ""
-        )}
-        onClick={fileClick}
-        onContextMenu={onContextMenu}
-        onTouchStart={onTouchStart}
-        onTouchMove={onTouchMove}
-        onTouchEnd={onTouchEnd}
+        role="row"
+        className={classNames("browser-row", {
+          "browser-row--selected": selected,
+          "browser-row--drop": dropTarget,
+          "browser-row--dragging": dragging,
+        })}
+        {...rootProps}
       >
-        {contextMenuState.selected && (
-          <div onClick={clickStopPropagation}>
-            <ContextMenu
-              quickItemMode={false}
-              contextSelected={contextMenuState}
-              closeContext={closeContextMenu}
-              file={file}
-            />
+        <div role="gridcell" className="browser-row__name">
+          <FileTypeIcon filename={file.filename} size={24} className="browser-row__icon" />
+          <span className="browser-row__text">
+            <span className="browser-row__title" title={file.filename}>
+              {file.filename}
+            </span>
+            <span className="browser-row__meta">
+              {storage ? `${size} · Modified ${modified}` : `Modified ${modified}`}
+            </span>
+          </span>
+          {!storage && <ItemQuickActions item={item} />}
+        </div>
+        {!storage && (
+          <div role="gridcell" className="browser-row__owner">
+            <OwnerMe />
           </div>
         )}
-        <div className="drive-file-card__header">
-          <div
-            className="drive-file-card__type"
-            style={{ backgroundColor: imageColor }}
-            aria-hidden="true"
-          >
-            {fileExtension.slice(0, 3)}
-          </div>
-          <p title={formattedFilename}>{formattedFilename}</p>
-          <button
-            type="button"
-            className="drive-card-action"
-            aria-label={`Actions for ${formattedFilename}`}
-            onClick={onContextMenu}
-          >
-            <ActionsIcon />
-          </button>
+        <div role="gridcell" className="browser-row__modified" title={modifiedLong}>
+          {modified}
         </div>
-
-        <div className="drive-file-card__preview">
-          {hasThumbnail && (
-            <div
-              className={classNames("drive-file-card__thumbnail", {
-                hidden: !thumbnailLoaded,
-              })}
-            >
-              <img
-                className="disable-force-touch"
-                src={thumbnailURL}
-                alt=""
-                onLoad={() => setThumbnailLoaded(true)}
-              />
-              {file.metadata.isVideo && (
-                <div className="drive-file-card__play">
-                  <PlayButtonIcon />
-                </div>
-              )}
-            </div>
-          )}
-          {!thumbnailLoaded && (
-            <div className="drive-document-preview" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <path
-                  d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-7-7Zm1 3.5L18.5 10H14V5.5Z"
-                  fill={imageColor}
-                />
-              </svg>
-              <span>{fileExtension}</span>
-            </div>
-          )}
+        <div
+          role="gridcell"
+          className={classNames("browser-row__size", {
+            "browser-row__size--strong": storage,
+          })}
+        >
+          {size}
         </div>
-
-        <div className="drive-file-card__footer">
-          {isStorage ? <StorageIcon /> : <ClockIcon />}
-          <p>
-            {isStorage
-              ? bytes(file.metadata.size)
-              : `Modified ${formattedCreatedDate}`}
-          </p>
+        <div role="gridcell" className="browser-row__more">
+          <ItemMoreButton item={item} onClick={openMenuFromButton} />
         </div>
+        <ItemContextMenu item={item} menu={menu} />
       </div>
     );
   }
+
+  return (
+    <div
+      role="option"
+      className={classNames("browser-card", {
+        "browser-card--selected": selected,
+        "browser-card--dragging": dragging,
+      })}
+      aria-label={file.filename}
+      {...rootProps}
+    >
+      <div className="browser-card__header">
+        <FileTypeIcon filename={file.filename} size={20} className="browser-card__icon" />
+        <span className="browser-card__title" title={file.filename}>
+          {file.filename}
+        </span>
+        <ItemMoreButton item={item} onClick={openMenuFromButton} />
+      </div>
+      <FilePreview file={file} />
+      <div className="browser-card__footer" title={modifiedLong}>
+        {isStorage ? `${size} used` : `Modified ${modified}`}
+      </div>
+      <ItemContextMenu item={item} menu={menu} />
+    </div>
+  );
 });
+
+FileItem.displayName = "FileItem";
 
 export default FileItem;

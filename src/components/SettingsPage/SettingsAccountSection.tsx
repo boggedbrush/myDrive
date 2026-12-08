@@ -7,7 +7,7 @@ import {
   resendVerifyEmailAPI,
 } from "../../api/userAPI";
 import { useNavigate } from "react-router";
-import { Button, Chip, Dialog, Icon } from "../ui";
+import { Button, Dialog, Icon } from "../ui";
 import { SettingsGroup, SettingsRow } from "./SettingsRow";
 
 interface SettingsPageAccountProps {
@@ -92,7 +92,6 @@ const SettingsPageAccount: React.FC<SettingsPageAccountProps> = ({
           >
             {unverified ? (
               <div className="settings-inline">
-                <Chip label="Not verified" />
                 <Button variant="outlined" onClick={resendEmailVerification}>
                   Resend email
                 </Button>

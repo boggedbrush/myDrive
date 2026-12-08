@@ -258,7 +258,7 @@ const LoginPage = () => {
               autoComplete={mode === "login" ? "current-password" : "new-password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              error={fieldError("password") || (loginFailed ? "Incorrect email or password" : "")}
+              error={fieldError("password") || (loginFailed ? "Incorrect email or password" : undefined)}
               helperText={mode === "create" ? "Use at least 6 characters" : undefined}
             />
           )}

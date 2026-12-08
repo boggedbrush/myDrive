@@ -123,14 +123,14 @@ const SettingsChangePasswordPopup: React.FC<
           autoComplete="new-password"
           value={newPassword}
           onChange={(e) => setNewPassword(e.target.value)}
-          error={mismatch ? "" : errorMessage}
+          error={(mismatch ? "" : errorMessage) || undefined}
         />
         <PasswordField
           label="Confirm new password"
           autoComplete="new-password"
           value={verifyNewPassword}
           onChange={(e) => setVerifyNewPassword(e.target.value)}
-          error={mismatch ? errorMessage : ""}
+          error={(mismatch ? errorMessage : "") || undefined}
         />
       </form>
     </Dialog>

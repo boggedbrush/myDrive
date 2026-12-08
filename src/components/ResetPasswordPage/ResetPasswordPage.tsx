@@ -104,7 +104,7 @@ const ResetPasswordPage = () => {
               autoFocus
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              error={passwordError}
+              error={passwordError || undefined}
               helperText="Use at least 6 characters"
             />
             <PasswordField
@@ -112,7 +112,7 @@ const ResetPasswordPage = () => {
               autoComplete="new-password"
               value={verifyPassword}
               onChange={(e) => setVerifyPassword(e.target.value)}
-              error={verifyError}
+              error={verifyError || undefined}
             />
             {error && (
               <p className="auth-form__error" role="alert">

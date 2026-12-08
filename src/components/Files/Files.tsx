@@ -1,167 +1,91 @@
+import { memo, useMemo } from "react";
 import { useFiles } from "../../hooks/files";
-import React, { memo } from "react";
+import { useFolders } from "../../hooks/folders";
 import FileItem from "../FileItem/FileItem";
-import classNames from "classnames";
-import { useAppDispatch, useAppSelector } from "../../hooks/store";
-import { toggleListView } from "../../reducers/general";
+import { useAppSelector } from "../../hooks/store";
 import { useUtils } from "../../hooks/utils";
+import { useBrowser } from "../BrowserContext/BrowserContext";
+import BrowserList from "../BrowserList/BrowserList";
+import BrowserSection from "../BrowserSection/BrowserSection";
+import { BrowserSortButton } from "../BrowserSort/BrowserSort";
+import { recentGroupFor } from "../BrowserContext/browserFormat";
+import { FileInterface } from "../../types/file";
 
+const FileGrid = ({ files, label }: { files: FileInterface[]; label: string }) => (
+  <div
+    role="listbox"
+    aria-multiselectable="true"
+    aria-label={label}
+    className="browser-grid browser-grid--files"
+  >
+    {files.map((file) => (
+      <FileItem key={file._id} file={file} layout="grid" />
+    ))}
+  </div>
+);
+
+/**
+ * Files of the current route. List view: the whole table (folders first, then
+ * files). Grid view: the "Files" card section (Recent: grouped by date).
+ */
 const Files = memo(() => {
-  const { data: files } = useFiles(false);
+  const { data: fileData } = useFiles(false);
+  const { isRecent, isStorage, isHome } = useUtils();
+  const { data: folderData } = useFolders(false);
   const listView = useAppSelector((state) => state.general.listView);
-  const { isRecent, isStorage } = useUtils();
-  const hasFiles = files?.pages.some((filePage) => filePage.length > 0) || false;
+  const { typeFilter } = useBrowser();
 
-  const dispatch = useAppDispatch();
+  const files = useMemo(() => fileData?.pages.flat() ?? [], [fileData]);
 
-  const changeListViewMode = (nextListView: boolean) => {
-    if (listView !== nextListView) {
-      dispatch(toggleListView());
+  if (isHome) return null;
+
+  const foldersOnRoute = !isRecent && !isStorage;
+  const folders =
+    foldersOnRoute && typeFilter !== "files" ? folderData ?? [] : [];
+  const visibleFiles = typeFilter === "folders" ? [] : files;
+
+  if (listView || isStorage) {
+    if (!folders.length && !visibleFiles.length) return null;
+    return (
+      <BrowserList
+        folders={folders}
+        files={visibleFiles}
+        mode={isStorage ? "storage" : isRecent ? "recent" : "default"}
+      />
+    );
+  }
+
+  if (!visibleFiles.length) return null;
+
+  if (isRecent) {
+    const groups: { label: string; files: FileInterface[] }[] = [];
+    for (const file of visibleFiles) {
+      const label = recentGroupFor(file.uploadDate);
+      const last = groups[groups.length - 1];
+      if (last && last.label === label) last.files.push(file);
+      else groups.push({ label, files: [file] });
     }
-  };
+    return (
+      <>
+        {groups.map((group) => (
+          <BrowserSection key={group.label} title={group.label}>
+            <FileGrid files={group.files} label={group.label} />
+          </BrowserSection>
+        ))}
+      </>
+    );
+  }
 
   return (
-    <div className="drive-section drive-files select-none">
-      <div>
-        <div className="drive-section__heading flex justify-between items-center">
-          <h2>
-            {isRecent
-              ? "Recently modified"
-              : isStorage
-              ? "myDrive files"
-              : "Files"}
-          </h2>
-          {hasFiles && !isStorage && (
-            <div className="drive-view-switch" aria-label="File view">
-              <button
-                type="button"
-                aria-label="Grid view"
-                className={classNames({
-                  "drive-view-switch__button--active": !listView,
-                })}
-                onClick={() => changeListViewMode(false)}
-              >
-                <svg
-                  className="w-4 h-4"
-                  aria-hidden="true"
-                  focusable="false"
-                  data-prefix="fas"
-                  data-icon="th-large"
-                  role="img"
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 512 512"
-                  data-fa-i2svg=""
-                >
-                  <path
-                    fill="currentColor"
-                    d="M296 32h192c13.255 0 24 10.745 24 24v160c0 13.255-10.745 24-24 24H296c-13.255 0-24-10.745-24-24V56c0-13.255 10.745-24 24-24zm-80 0H24C10.745 32 0 42.745 0 56v160c0 13.255 10.745 24 24 24h192c13.255 0 24-10.745 24-24V56c0-13.255-10.745-24-24-24zM0 296v160c0 13.255 10.745 24 24 24h192c13.255 0 24-10.745 24-24V296c0-13.255-10.745-24-24-24H24c-13.255 0-24 10.745-24 24zm296 184h192c13.255 0 24-10.745 24-24V296c0-13.255-10.745-24-24-24H296c-13.255 0-24 10.745-24 24v160c0 13.255 10.745 24 24 24z"
-                  ></path>
-                </svg>
-              </button>
-              <button
-                type="button"
-                aria-label="List view"
-                className={classNames({
-                  "drive-view-switch__button--active": listView,
-                })}
-                onClick={() => changeListViewMode(true)}
-              >
-                <svg
-                  className="w-4 h-4"
-                  aria-hidden="true"
-                  focusable="false"
-                  data-prefix="fas"
-                  data-icon="list"
-                  role="img"
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 512 512"
-                  data-fa-i2svg=""
-                >
-                  <path
-                    fill="currentColor"
-                    d="M80 368H16a16 16 0 0 0-16 16v64a16 16 0 0 0 16 16h64a16 16 0 0 0 16-16v-64a16 16 0 0 0-16-16zm0-320H16A16 16 0 0 0 0 64v64a16 16 0 0 0 16 16h64a16 16 0 0 0 16-16V64a16 16 0 0 0-16-16zm0 160H16a16 16 0 0 0-16 16v64a16 16 0 0 0 16 16h64a16 16 0 0 0 16-16v-64a16 16 0 0 0-16-16zm416 176H176a16 16 0 0 0-16 16v32a16 16 0 0 0 16 16h320a16 16 0 0 0 16-16v-32a16 16 0 0 0-16-16zm0-320H176a16 16 0 0 0-16 16v32a16 16 0 0 0 16 16h320a16 16 0 0 0 16-16V80a16 16 0 0 0-16-16zm0 160H176a16 16 0 0 0-16 16v32a16 16 0 0 0 16 16h320a16 16 0 0 0 16-16v-32a16 16 0 0 0-16-16z"
-                  ></path>
-                </svg>
-              </button>
-            </div>
-          )}
-        </div>
-
-        {!listView && !isStorage ? (
-          <div
-            className={classNames(
-              "drive-card-grid grid",
-              files?.pages[0]?.length === 1
-                ? "justify-normal"
-                : "justify-center xs:justify-normal"
-            )}
-          >
-            {files?.pages.map((filePage, index) => (
-              <React.Fragment key={index}>
-                {filePage.map((file) => (
-                  <FileItem file={file} key={file._id} />
-                ))}
-              </React.Fragment>
-            ))}
-          </div>
-        ) : (
-          <table
-            className={classNames("drive-file-table w-full", {
-              "drive-storage-file-table": isStorage,
-            })}
-          >
-            <thead>
-              {isStorage ? (
-                <tr>
-                  <th>Name</th>
-                  <th>Storage used</th>
-                  <th>
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              ) : (
-                <tr>
-                  <th>
-                    <div className="flex flex-row items-center mb-2">
-                      <p className="text-black text-sm font-medium">Name</p>
-                    </div>
-                  </th>
-                  <th className="hidden fileListShowDetails:table-cell">
-                    <p className="text-black text-sm font-medium mb-2">Size</p>
-                  </th>
-                  <th className="hidden fileListShowDetails:table-cell">
-                    <p className="text-black text-sm font-medium mb-2">Created</p>
-                  </th>
-                  <th>
-                    <p className="text-black text-sm font-medium mb-2">Actions</p>
-                  </th>
-                </tr>
-              )}
-            </thead>
-            <tbody>
-              {files?.pages.map((filePage, index) => (
-                <React.Fragment key={index}>
-                  {filePage.map((file) => (
-                    <FileItem
-                      file={file}
-                      key={file._id}
-                      storageListMode={isStorage}
-                    />
-                  ))}
-                </React.Fragment>
-              ))}
-            </tbody>
-          </table>
-        )}
-
-        {isStorage && !hasFiles && (
-          <div className="drive-storage-files-empty">
-            No myDrive files are using storage yet.
-          </div>
-        )}
-      </div>
-    </div>
+    <BrowserSection
+      title="Files"
+      actions={folders.length === 0 ? <BrowserSortButton /> : undefined}
+    >
+      <FileGrid files={visibleFiles} label="Files" />
+    </BrowserSection>
   );
 });
+
+Files.displayName = "Files";
 
 export default Files;

@@ -1,52 +1,187 @@
-import { memo } from "react";
+/**
+ * ParentBar - Drive's large breadcrumb title for folder routes:
+ *   My Drive  >  …  >  Parent  >  Current ▾
+ * Ancestors come from the folder's parentList (names fetched with the same
+ * folder-info query the app already uses); middle ancestors collapse into an
+ * overflow menu. The current folder's caret opens its action menu. Ancestors
+ * (and the root) accept dragged items. On mobile it becomes a back button +
+ * current folder name.
+ */
+import { memo, useRef } from "react";
+import classNames from "classnames";
 import { useNavigate } from "react-router";
+import { useQueries } from "@tanstack/react-query";
 import { useUtils } from "../../hooks/utils";
 import { useFolder } from "../../hooks/folders";
-import SpacerIcon from "../../icons/SpacerIcon";
-import ArrowBackIcon from "../../icons/ArrowBackIcon";
 import { useContextMenu } from "../../hooks/contextMenu";
+import { getFolderInfoAPI } from "../../api/foldersAPI";
+import { FolderInterface } from "../../types/folders";
 import ContextMenu from "../ContextMenu/ContextMenu";
+import { Icon, IconButton, Menu, MenuItem, Skeleton, useMenu } from "../ui";
+import { useBrowser } from "../BrowserContext/BrowserContext";
+
+interface Crumb {
+  id: string;
+  name: string | null;
+  to: string;
+}
+
+const MAX_VISIBLE_ANCESTORS = 2;
+
+const CrumbButton = ({ crumb, trash }: { crumb: Crumb; trash: boolean }) => {
+  const navigate = useNavigate();
+  const { dropTargetProps, dropTargetId } = useBrowser();
+  const dropProps = trash || crumb.name === null ? {} : dropTargetProps(crumb.id, crumb.name);
+  return (
+    <button
+      type="button"
+      className={classNames("browser-crumb", {
+        "browser-crumb--drop": dropTargetId === crumb.id,
+      })}
+      onClick={() => navigate(crumb.to)}
+      {...dropProps}
+    >
+      {crumb.name === null ? <Skeleton width={96} height={20} /> : crumb.name}
+    </button>
+  );
+};
+
+const Separator = () => (
+  <Icon name="chevron-right" size={24} className="browser-crumbs__sep" />
+);
 
 const ParentBar = memo(() => {
   const { data: folder } = useFolder(false);
   const navigate = useNavigate();
-  const { isHome, isTrash } = useUtils();
+  const { isTrash } = useUtils();
+  const overflow = useMenu();
+  const currentRef = useRef<HTMLButtonElement>(null);
   const {
     onContextMenu,
     closeContextMenu,
-    onTouchStart,
-    onTouchMove,
-    onTouchEnd,
     clickStopPropagation,
     ...contextMenuState
   } = useContextMenu();
 
-  if (isHome || !folder) {
-    return <div></div>;
+  const ancestorIds = ((folder as FolderInterface | null | undefined)?.parentList || []).filter(
+    (id) => id && id !== "/"
+  );
+  const ancestorQueries = useQueries({
+    queries: ancestorIds.map((id) => ({
+      queryKey: ["folder", { id }] as [string, { id: string }],
+      queryFn: getFolderInfoAPI,
+      staleTime: 60_000,
+    })),
+  });
+
+  if (!folder) {
+    return (
+      <div className="browser-crumbs">
+        <Skeleton width={180} height={28} />
+      </div>
+    );
   }
 
-  const goHomeOrTrash = () => {
-    if (!isTrash) {
-      navigate("/my-drive");
-    } else {
-      navigate("/trash");
-    }
-  };
+  const root: Crumb = isTrash
+    ? { id: "/", name: "Trash", to: "/trash" }
+    : { id: "/", name: "My Drive", to: "/my-drive" };
 
-  const goToFolder = () => {
-    navigate(`/folder/${folder?._id}`);
-  };
+  let ancestors: Crumb[] = ancestorIds.map((id, index) => {
+    const info = ancestorQueries[index]?.data as FolderInterface | null | undefined;
+    return {
+      id,
+      name: info ? info.name : ancestorQueries[index]?.isError ? "Folder" : null,
+      to: isTrash ? `/folder-trash/${id}` : `/folder/${id}`,
+      trashed: info?.trashed,
+    } as Crumb & { trashed?: boolean };
+  });
+  if (isTrash) {
+    // Inside Trash only the trashed part of the path is browsable.
+    ancestors = ancestors.filter(
+      (crumb) => (crumb as Crumb & { trashed?: boolean }).trashed
+    );
+  }
 
-  const goBackAFolder = () => {
-    if (folder?.parent === "/") {
-      navigate("/my-drive");
-    } else {
-      navigate(`/folder/${folder.parent}`);
-    }
+  const hidden =
+    ancestors.length > MAX_VISIBLE_ANCESTORS
+      ? ancestors.slice(0, ancestors.length - (MAX_VISIBLE_ANCESTORS - 1))
+      : [];
+  const visible = hidden.length ? ancestors.slice(hidden.length) : ancestors;
+  const parentTo = ancestors.length ? ancestors[ancestors.length - 1].to : root.to;
+
+  const openFolderMenu = () => {
+    const rect = currentRef.current?.getBoundingClientRect();
+    onContextMenu({
+      clientX: rect ? rect.left : 0,
+      clientY: rect ? rect.bottom + 4 : 0,
+      stopPropagation: () => {},
+      preventDefault: () => {},
+    });
   };
 
   return (
-    <div className="w-full items-center flex border border-gray-third  rounded-md">
+    <nav className="browser-crumbs" aria-label="Folder path">
+      <IconButton
+        icon="arrow-back"
+        label="Back"
+        className="browser-crumbs__back"
+        onClick={() => navigate(parentTo)}
+      />
+      <ol className="browser-crumbs__list">
+        <li className="browser-crumbs__ancestor">
+          <CrumbButton crumb={root} trash={isTrash} />
+          <Separator />
+        </li>
+        {hidden.length > 0 && (
+          <li className="browser-crumbs__ancestor">
+            <button
+              ref={overflow.anchorRef}
+              type="button"
+              className="browser-crumb browser-crumb--overflow"
+              aria-label="Show hidden folders in path"
+              aria-haspopup="menu"
+              aria-expanded={overflow.open}
+              onClick={overflow.toggle}
+            >
+              <Icon name="more-vert" size={20} className="browser-crumb__dots" />
+            </button>
+            <Menu {...overflow.props} aria-label="Hidden folders">
+              {hidden.map((crumb) => (
+                <MenuItem
+                  key={crumb.id}
+                  icon={<Icon name="folder" filled size={20} />}
+                  onSelect={() => navigate(crumb.to)}
+                >
+                  {crumb.name ?? "…"}
+                </MenuItem>
+              ))}
+            </Menu>
+            <Separator />
+          </li>
+        )}
+        {visible.map((crumb) => (
+          <li key={crumb.id} className="browser-crumbs__ancestor">
+            <CrumbButton crumb={crumb} trash={isTrash} />
+            <Separator />
+          </li>
+        ))}
+        <li className="browser-crumbs__current">
+          <button
+            ref={currentRef}
+            type="button"
+            className="browser-crumb browser-crumb--current"
+            aria-haspopup="menu"
+            aria-expanded={contextMenuState.selected}
+            aria-current="page"
+            onClick={openFolderMenu}
+          >
+            <span className="browser-crumb__label" title={folder.name}>
+              {folder.name}
+            </span>
+            <Icon name="arrow-drop-down" size={24} className="browser-crumb__caret" />
+          </button>
+        </li>
+      </ol>
       {contextMenuState.selected && (
         <div onClick={clickStopPropagation}>
           <ContextMenu
@@ -58,34 +193,10 @@ const ParentBar = memo(() => {
           />
         </div>
       )}
-
-      <div className="flex items-center">
-        <div className="flex items-center justify-center h-full border-r p-2 mr-2 hover:bg-gray-third">
-          <ArrowBackIcon
-            className="w-5 h-5 cursor-pointer"
-            onClick={goBackAFolder}
-          />
-        </div>
-        <a
-          className="text-[#637381] text-md leading-[21px] font-medium m-0 no-underline animate cursor-pointer rounded-md p-1 hover:bg-gray-third"
-          onClick={goHomeOrTrash}
-        >
-          {!isTrash ? "My Drive" : "Trash"}
-        </a>
-        <SpacerIcon className="text-black mx-2 w-2.5 h-2.5" />
-        <p
-          onClick={onContextMenu}
-          className="text-primary text-md leading-[21px] font-medium m-0 whitespace-nowrap max-w-[170px] sm:max-w-[300px] overflow-hidden text-ellipsis cursor-pointer rounded-md p-1 hover:bg-gray-third "
-          onContextMenu={onContextMenu}
-          onTouchStart={onTouchStart}
-          onTouchMove={onTouchMove}
-          onTouchEnd={onTouchEnd}
-        >
-          {folder.name}
-        </p>
-      </div>
-    </div>
+    </nav>
   );
 });
+
+ParentBar.displayName = "ParentBar";
 
 export default ParentBar;
