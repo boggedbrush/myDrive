@@ -1,212 +1,163 @@
 import React, { useCallback, useEffect } from "react";
-import { useAppDispatch, useAppSelector } from "../../hooks/store";
-import { resetMultiSelect, setMoveModal } from "../../reducers/selected";
-import {
-  deleteMultiAPI,
-  restoreMultiAPI,
-  trashMultiAPI,
-} from "../../api/filesAPI";
-import {
-  useFiles,
-  useQuickFiles,
-  useStorageUsage,
-} from "../../hooks/files";
-import TrashIcon from "../../icons/TrashIcon";
-import Moveicon from "../../icons/MoveIcon";
-import {
-  deleteItemsPopup,
-  restoreItemsPopup,
-  trashItemsPopup,
-} from "../../popups/file";
-import RestoreIcon from "../../icons/RestoreIcon";
-import { useUtils } from "../../hooks/utils";
-import { toast } from "react-toastify";
-import DownloadIcon from "../../icons/DownloadIcon";
-import { downloadZIPAPI } from "../../api/foldersAPI";
-import CloseIcon from "../../icons/CloseIcon";
 import { useLocation } from "react-router";
-import { useFolders } from "../../hooks/folders";
+import { useAppDispatch, useAppSelector } from "../../hooks/store";
+import { resetMultiSelect, setMainSelect } from "../../reducers/selected";
+import { useUtils } from "../../hooks/utils";
+import { useActions } from "../../hooks/actions";
+import { IconButton, Menu, MenuItem, useMenu } from "../ui";
+import { useMultiSelectActions } from "./useMultiSelectActions";
 
+/**
+ * Inline selection toolbar. Fills the width of whatever container it is
+ * placed in; below 1100px it pins itself to the top of the screen.
+ *
+ * Shows for a multi-selection and for a single selected item. Renders null
+ * when nothing is selected.
+ *
+ * Keyboard: the only global key handled here is Escape, which clears the
+ * multi-selection (same as before the restyle).
+ */
 const MultiSelectBar: React.FC = () => {
   const dispatch = useAppDispatch();
-  // const ignoreFirstMount = useRef(true);
+  const location = useLocation();
   const multiSelectMode = useAppSelector(
     (state) => state.selected.multiSelectMode
-  );
-  const multiSelectMap = useAppSelector(
-    (state) => state.selected.multiSelectMap
   );
   const multiSelectCount = useAppSelector(
     (state) => state.selected.multiSelectCount
   );
-  const { refetch: refetchFiles } = useFiles(false);
-  const { refetch: refetchFolders } = useFolders(false);
-  const { refetch: refetchQuickFiles } = useQuickFiles(false);
-  const { refetch: refetchStorageUsage } = useStorageUsage(false);
-
+  const mainSection = useAppSelector((state) => state.selected.mainSection);
+  const popupOpen = useAppSelector((state) => !!state.selected.popupModal.file);
   const { isTrash, isMedia } = useUtils();
-
-  const location = useLocation();
-
-  // useEffect(() => {
-  //   if (ignoreFirstMount.current) {
-  //     ignoreFirstMount.current = false;
-  //   } else {
-  //     closeMultiSelect();
-  //   }
-  // }, [isTrash]);
+  const multi = useMultiSelectActions();
+  const actions = useActions({});
+  const moreMenu = useMenu();
 
   const closeMultiSelect = useCallback(() => {
     dispatch(resetMultiSelect());
-  }, []);
+  }, [dispatch]);
 
   useEffect(() => {
     closeMultiSelect();
   }, [location.pathname, closeMultiSelect]);
 
-  const handleKeyDown = useCallback(
-    (e: KeyboardEvent) => {
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" || e.key === "Esc") {
         closeMultiSelect();
       }
-    },
-    [closeMultiSelect]
-  );
-
-  useEffect(() => {
-    document.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown);
     };
-  }, []);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [closeMultiSelect]);
 
-  const trashItems = async () => {
-    try {
-      const result = await trashItemsPopup();
-      if (!result) return;
+  const singleMode =
+    !multiSelectMode &&
+    mainSection.id !== "" &&
+    (!!mainSection.file || !!mainSection.folder);
 
-      const itemsToTrash = Object.values(multiSelectMap);
-      await toast.promise(trashMultiAPI(itemsToTrash), {
-        pending: "Trashing...",
-        success: "Trashed",
-        error: "Error Trashing",
-      });
-      refetchFiles();
-      refetchFolders();
-      refetchQuickFiles();
-      refetchStorageUsage();
-      closeMultiSelect();
-    } catch (e) {
-      console.log("Error Trashing Items", e);
-    }
+  if (!multiSelectMode && !singleMode) return null;
+
+  const file = singleMode ? mainSection.file : null;
+  const folder = singleMode ? mainSection.folder : null;
+  const count = singleMode ? 1 : multiSelectCount;
+  const canMove = !isTrash && !isMedia;
+
+  const clear = () => {
+    if (multiSelectMode) closeMultiSelect();
+    else
+      dispatch(setMainSelect({ type: "", id: "", file: null, folder: null }));
   };
 
-  const deleteItems = async () => {
-    try {
-      const result = await deleteItemsPopup();
-      if (!result) return;
+  const download = singleMode
+    ? () => actions.downloadItem(file, folder)
+    : multi.downloadItems;
+  const move = singleMode
+    ? () => actions.openMoveItemModal(file, folder)
+    : multi.moveItems;
+  const trash = singleMode
+    ? () => actions.trashItem(file, folder)
+    : multi.trashItems;
+  const restore = singleMode
+    ? () => actions.restoreItem(file, folder)
+    : multi.restoreItems;
+  const remove = singleMode
+    ? () => actions.deleteItem(file, folder)
+    : multi.deleteItems;
 
-      const itesmsToDelete = Object.values(multiSelectMap);
-      await toast.promise(deleteMultiAPI(itesmsToDelete), {
-        pending: "Deleting...",
-        success: "Deleted",
-        error: "Error Deleting",
-      });
-      refetchFiles();
-      refetchFolders();
-      refetchQuickFiles();
-      refetchStorageUsage();
-      closeMultiSelect();
-    } catch (e) {
-      console.log("Error Deleting Items", e);
-    }
-  };
-
-  const restoreItems = async () => {
-    const result = await restoreItemsPopup();
-    if (!result) return;
-
-    const itemsToRestore = Object.values(multiSelectMap);
-    await toast.promise(restoreMultiAPI(itemsToRestore), {
-      pending: "Restoring...",
-      success: "Restored",
-      error: "Error Restoring",
-    });
-    refetchFiles();
-    refetchFolders();
-    refetchQuickFiles();
-    refetchStorageUsage();
-    closeMultiSelect();
-  };
-
-  const moveItems = () => {
-    dispatch(setMoveModal({ type: "multi-select", file: null, folder: null }));
-  };
-
-  const downloadItems = () => {
-    const folders = [];
-    const files = [];
-
-    for (const key of Object.keys(multiSelectMap)) {
-      const item = multiSelectMap[key];
-      if (item.type === "folder") {
-        folders.push(item.id);
-      } else {
-        files.push(item.id);
-      }
-    }
-
-    downloadZIPAPI(folders, files);
-  };
-
-  if (!multiSelectMode) return <div></div>;
+  const showOverflow = singleMode && !isTrash && (!isMedia || !popupOpen);
 
   return (
-    <div className="flex justify-center items-center">
-      <div className="border border-[#ebe9f9] bg-[#ebe9f9] rounded-full p-2 px-5 text-black text-sm mb-4 max-w-[600px] w-full mt-4 min-w-[300px] shadow-lg">
-        <div className="flex flex-row items-center justify-between">
-          <div className="flex flex-row items-center">
-            <CloseIcon
-              className="w-7 h-7 md:w-5 md:h-5 cursor-pointer hover:text-primary"
-              onClick={closeMultiSelect}
+    <div
+      className="drive-selection-bar"
+      role="toolbar"
+      aria-label="Selection actions"
+    >
+      <IconButton icon="close" label="Clear selection" onClick={clear} />
+      <span className="drive-selection-bar__count" aria-live="polite">
+        {count} selected
+      </span>
+      <div className="drive-selection-bar__actions">
+        {!isTrash && (
+          <>
+            {singleMode && !!file && (
+              <IconButton
+                icon="share"
+                label="Share"
+                onClick={() => actions.openShareItemModal(file)}
+              />
+            )}
+            <IconButton icon="download" label="Download" onClick={download} />
+            {canMove && (
+              <IconButton icon="move" label="Move" onClick={move} />
+            )}
+            <IconButton icon="delete" label="Move to trash" onClick={trash} />
+          </>
+        )}
+        {isTrash && (
+          <>
+            <IconButton icon="restore" label="Restore" onClick={restore} />
+            <IconButton
+              icon="delete-forever"
+              label="Delete forever"
+              onClick={remove}
             />
-            <p className="ml-4 select-none">{multiSelectCount} selected</p>
-          </div>
-
-          <div className="flex flex-row items-center">
-            {!isTrash && (
-              <React.Fragment>
-                <TrashIcon
-                  className="ml-4 cursor-pointer w-7 h-7 md:w-5 md:h-5 hover:text-primary"
-                  onClick={trashItems}
-                />
-                {!isMedia && (
-                  <Moveicon
-                    className="ml-4 cursor-pointer w-7 h-7 md:w-5 md:h-5 hover:text-primary"
-                    onClick={moveItems}
-                  />
-                )}
-                <DownloadIcon
-                  className="ml-4 cursor-pointer w-7 h-7 md:w-5 md:h-5 hover:text-primary"
-                  onClick={downloadItems}
-                />
-              </React.Fragment>
-            )}
-            {isTrash && (
-              <React.Fragment>
-                <RestoreIcon
-                  className="ml-4 cursor-pointerw-7 h-7 md:w-5 md:h-5 hover:text-primary"
-                  onClick={restoreItems}
-                />
-                <TrashIcon
-                  className="ml-4 cursor-pointer text-red-500 w-7 h-7 md:w-5 md:h-5 hover:text-red-700"
-                  onClick={deleteItems}
-                />
-              </React.Fragment>
-            )}
-          </div>
-        </div>
+          </>
+        )}
+        {showOverflow && (
+          <>
+            <IconButton
+              ref={moreMenu.anchorRef}
+              icon="more-vert"
+              label="More actions"
+              aria-haspopup="menu"
+              aria-expanded={moreMenu.open}
+              onClick={moreMenu.toggle}
+            />
+            <Menu
+              {...moreMenu.props}
+              placement="bottom-end"
+              aria-label="More actions"
+            >
+              {!isMedia && (
+                <MenuItem
+                  icon="rename"
+                  onSelect={() => actions.renameItem(file, folder)}
+                >
+                  Rename
+                </MenuItem>
+              )}
+              {!popupOpen && (
+                <MenuItem
+                  icon="select-all"
+                  onSelect={() => actions.selectItemMultiSelect(file, folder)}
+                >
+                  Multi-select
+                </MenuItem>
+              )}
+            </Menu>
+          </>
+        )}
       </div>
     </div>
   );

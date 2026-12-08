@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   createAccountAPI,
   getUserAPI,
@@ -8,13 +8,11 @@ import {
 import { useLocation, useNavigate } from "react-router";
 import { setUser } from "../../reducers/user";
 import { useAppDispatch } from "../../hooks/store";
-import capitalize from "lodash/capitalize";
-import AlertIcon from "../../icons/AlertIcon";
-import Spinner from "../Spinner/Spinner";
-import { toast, ToastContainer } from "react-toastify";
-import Swal from "sweetalert2";
+import { toast } from "react-toastify";
 import { AxiosError } from "axios";
 import isEmail from "validator/es/lib/isEmail";
+import { Button, CircularProgress, Icon, SnackbarContainer, TextField } from "../ui";
+import { AuthCard, PasswordField } from "./AuthCard";
 
 const LoginPage = () => {
   const [email, setEmail] = useState("");
@@ -39,7 +37,7 @@ const LoginPage = () => {
       dispatch(setUser(userResponse));
       navigate(redirectPath);
       window.localStorage.setItem("hasPreviouslyLoggedIn", "true");
-    } catch (e) {
+    } catch {
       setAttemptingLogin(false);
       if (window.localStorage.getItem("hasPreviouslyLoggedIn")) {
         setError("Login Expired");
@@ -100,12 +98,7 @@ const LoginPage = () => {
     try {
       const currentDate = Date.now();
       if (currentDate - lastSentPassowordReset.current < 1000 * 60 * 1) {
-        await Swal.fire({
-          title: "Please wait 1 minute before resending",
-          icon: "warning",
-          confirmButtonColor: "#3085d6",
-          confirmButtonText: "Okay",
-        });
+        toast.warning("Please wait 1 minute before resending");
         return;
       }
 
@@ -146,7 +139,7 @@ const LoginPage = () => {
     }
   })();
 
-  const onSubmit = (e: any) => {
+  const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (mode === "login") {
       login();
@@ -156,19 +149,6 @@ const LoginPage = () => {
       resetPassword();
     }
   };
-
-  const headerTitle = (() => {
-    switch (mode) {
-      case "login":
-        return "Login to your account";
-      case "create":
-        return "Create an account";
-      case "reset":
-        return "Reset Password";
-      default:
-        return "Login to your account";
-    }
-  })();
 
   const validationError = (() => {
     if (mode === "login" || mode === "reset") return "";
@@ -219,127 +199,115 @@ const LoginPage = () => {
     }
   }, []);
 
+  const switchMode = (next: "login" | "create" | "reset") => {
+    setMode(next);
+    setError("");
+  };
+
+  // Which field a message belongs to, so it renders inline under that field.
+  const fieldOf = (message: string): "email" | "password" | "verify" | "form" => {
+    if (/passwords do not match/i.test(message)) return "verify";
+    if (/email/i.test(message)) return "email";
+    if (/password/i.test(message)) return "password";
+    return "form";
+  };
+  const message = validationError || error;
+  const loginFailed = mode === "login" && error === "Incorrect email or password";
+  const messageField = message && !loginFailed ? fieldOf(message) : null;
+  // "Incorrect email or password" is shown on the password field; both fields turn red.
+  const fieldError = (field: "email" | "password" | "verify" | "form") =>
+    messageField === field ? message : "";
+
+  const copy = {
+    login: { title: "Sign in", subtitle: "to continue to myDrive" },
+    create: { title: "Create account", subtitle: "to start using myDrive" },
+    reset: {
+      title: "Reset password",
+      subtitle: "Enter your email and we will send you a link to choose a new password",
+    },
+  }[mode];
+
   if (attemptingLogin) {
     return (
-      <div>
-        <div className="w-screen dynamic-height flex justify-center items-center">
-          <div>
-            <Spinner />
-          </div>
-        </div>
+      <div className="auth-page auth-page--loading">
+        <CircularProgress size={40} aria-label="Signing in" />
+        <SnackbarContainer />
       </div>
     );
   }
 
   return (
-    <div>
-      <div className="bg-[#F4F4F6] w-screen dynamic-height flex justify-center items-center">
-        <div className="rounded-md shadow-lg bg-white p-10 relative w-[90%] sm:w-[500px] animate-height">
-          <div className="absolute -top-10 left-0 right-0 flex justify-center items-center">
-            <div className="flex items-center justify-center rounded-full bg-white p-3 shadow-md">
-              {!loadingLogin && (
-                <img src="/images/logo-mark.svg" alt="myDrive" className="w-[45px]" />
-              )}
-              {loadingLogin && <Spinner />}
-            </div>
-          </div>
-          <form onSubmit={onSubmit}>
-            <p className="text-[#212B36] font-medium text-[25px] mt-0 mb-[15px] text-center">
-              {headerTitle}
-            </p>
-            {/* Email Address */}
-            <input
-              type="text"
-              placeholder="Email address"
-              className="w-full h-[48px] pl-[12px] pr-[12px] text-black border border-[#637381] rounded-[5px] outline-hidden text-[15px]"
-              onChange={(e) => setEmail(e.target.value)}
-              value={email}
+    <>
+      <AuthCard title={copy.title} subtitle={copy.subtitle} loading={loadingLogin}>
+        <form onSubmit={onSubmit} className="auth-form" noValidate>
+          <TextField
+            label="Email address"
+            type="email"
+            name="email"
+            autoComplete="username"
+            autoFocus
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            error={fieldError("email") || loginFailed}
+          />
+
+          {(mode === "login" || mode === "create") && (
+            <PasswordField
+              label="Password"
+              name="password"
+              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              error={fieldError("password") || (loginFailed ? "Incorrect email or password" : "")}
+              helperText={mode === "create" ? "Use at least 6 characters" : undefined}
             />
+          )}
 
-            {/* Password */}
-            {(mode === "login" || mode === "create") && (
-              <div className="relative">
-                <input
-                  type="password"
-                  placeholder="Password"
-                  className="w-full h-[48px] pl-[12px] pr-[70px] text-black border border-[#637381] rounded-[5px] outline-hidden text-[15px] mt-4"
-                  onChange={(e) => setPassword(e.target.value)}
-                  value={password}
-                />
-                {mode === "login" && (
-                  <div className="absolute right-0 top-0 bottom-0 flex items-center justify-center">
-                    <a
-                      className="text-[#3c85ee] text-[15px] font-medium no-underline mr-2 mt-4"
-                      onClick={() => setMode("reset")}
-                    >
-                      Forgot?
-                    </a>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Verify Password */}
-            {mode === "create" && (
-              <input
-                type="password"
-                placeholder="Verify Password"
-                className="w-full h-[48px] pl-[12px] pr-[12px] text-black border border-[#637381] rounded-[5px] outline-hidden text-[15px] mt-4"
-                onChange={(e) => setVerifyPassword(e.target.value)}
-                value={verifyPassword}
-              />
-            )}
-
-            <div className="flex justify-center items-center mt-4">
-              <input
-                type="submit"
-                value={capitalize(mode)}
-                disabled={
-                  isSubmitDisabled || loadingLogin || validationError !== ""
-                }
-                className="bg-[#3c85ee] border border-[#3c85ee] hover:bg-[#326bcc] rounded-[5px] text-white text-[15px] font-medium cursor-pointer py-2 px-4 disabled:opacity-50 disabled:cursor-not-allowed"
-              />
+          {mode === "login" && (
+            <div className="auth-form__row">
+              <Button variant="text" onClick={() => switchMode("reset")}>
+                Forgot password?
+              </Button>
             </div>
+          )}
 
-            <div className="mt-4">
-              {mode === "login" && (
-                <p className="text-center text-[#637381] text-[15px] font-normal">
-                  Don't have an account?{" "}
-                  <a
-                    onClick={() => setMode("create")}
-                    className="text-[#3c85ee] text-[15px] font-medium no-underline"
-                  >
-                    Create account
-                  </a>
-                </p>
-              )}
-              {(mode === "create" || mode === "reset") && (
-                <p className="text-center text-[#637381] text-[15px] font-normal">
-                  Back to{" "}
-                  <a
-                    onClick={() => setMode("login")}
-                    className="text-[#3c85ee] text-[15px] font-medium no-underline"
-                  >
-                    Login
-                  </a>
-                </p>
-              )}
-            </div>
-            {(validationError || error) && (
-              <div className="mt-4">
-                <div className="flex justify-center items-center">
-                  <AlertIcon className="w-[20px] text-red-600 mr-2" />
-                  <p className="text-[#637381] text-[15px]">
-                    {validationError || error}
-                  </p>
-                </div>
-              </div>
-            )}
-          </form>
-        </div>
-      </div>
-      <ToastContainer position="bottom-left" pauseOnFocusLoss={false} />
-    </div>
+          {mode === "create" && (
+            <PasswordField
+              label="Confirm password"
+              name="verify-password"
+              autoComplete="new-password"
+              value={verifyPassword}
+              onChange={(e) => setVerifyPassword(e.target.value)}
+              error={fieldError("verify")}
+            />
+          )}
+
+          {fieldError("form") && (
+            <p className="auth-form__error" role="alert">
+              <Icon name="error" size={18} filled />
+              {fieldError("form")}
+            </p>
+          )}
+
+          <div className="auth-form__actions">
+            <Button
+              variant="text"
+              onClick={() => switchMode(mode === "login" ? "create" : "login")}
+            >
+              {mode === "login" ? "Create account" : mode === "create" ? "Sign in instead" : "Back to sign in"}
+            </Button>
+            <Button
+              type="submit"
+              variant="filled"
+              disabled={isSubmitDisabled || loadingLogin || validationError !== ""}
+            >
+              {mode === "login" ? "Sign in" : mode === "create" ? "Create account" : "Send link"}
+            </Button>
+          </div>
+        </form>
+      </AuthCard>
+      <SnackbarContainer />
+    </>
   );
 };
 

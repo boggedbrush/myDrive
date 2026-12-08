@@ -1,195 +1,180 @@
-import { useEffect, useMemo, useState } from "react";
-import { useAppDispatch, useAppSelector } from "../../hooks/store";
-import { downloadFileAPI } from "../../api/filesAPI";
-import CloseIcon from "../../icons/CloseIcon";
-import ActionsIcon from "../../icons/ActionsIcon";
-import { useContextMenu } from "../../hooks/contextMenu";
-import ContextMenu from "../ContextMenu/ContextMenu";
-import { resetPopupSelect } from "../../reducers/selected";
-import { getFileColor, getFileExtension } from "../../utils/files";
+import { useEffect, useMemo } from "react";
 import bytes from "bytes";
 import dayjs from "dayjs";
-import LockIcon from "../../icons/LockIcon";
-import OneIcon from "../../icons/OneIcon";
-import PublicIcon from "../../icons/PublicIcon";
-import StorageIcon from "../../icons/StorageIcon";
-import CalendarIcon from "../../icons/CalendarIcon";
-import DownloadIcon from "../../icons/DownloadIcon";
-import { toast } from "react-toastify";
+import { useAppDispatch, useAppSelector } from "../../hooks/store";
+import { downloadFileAPI } from "../../api/filesAPI";
+import { resetPopupSelect } from "../../reducers/selected";
+import { useActions } from "../../hooks/actions";
+import {
+  Button,
+  FileTypeIcon,
+  IconButton,
+  Menu,
+  MenuDivider,
+  MenuItem,
+  showSnackbar,
+  useMenu,
+} from "../ui";
 
+/**
+ * Full-screen "No preview available" overlay for files the app cannot
+ * preview. Same conventions as the media viewer: scrim rgba(0,0,0,.85),
+ * 64px top bar with white content, Escape / scrim click close it.
+ */
 const FileInfoPopup = () => {
   const file = useAppSelector((state) => state.selected.popupModal.file)!;
   const dispatch = useAppDispatch();
-  const {
-    onContextMenu,
-    closeContextMenu,
-    onTouchStart,
-    onTouchMove,
-    onTouchEnd,
-    clickStopPropagation,
-    ...contextMenuState
-  } = useContextMenu();
-  const [animate, setAnimate] = useState(false);
+  const moreMenu = useMenu();
+  const { renameItem, trashItem, openMoveItemModal, openShareItemModal } =
+    useActions({ quickItemMode: false });
 
-  const fileExtension = getFileExtension(file.filename, 3);
+  const trashed = !!file.metadata.trashed;
+  const close = () => dispatch(resetPopupSelect());
 
-  const imageColor = getFileColor(file.filename);
-
-  const formattedDate = useMemo(
-    () => dayjs(file.uploadDate).format("MM/DD/YYYY hh:mma"),
-    [file.uploadDate]
+  const details = useMemo(
+    () =>
+      `${bytes(file.metadata.size)} · ${dayjs(file.uploadDate).format(
+        "MMM D, YYYY",
+      )}`,
+    [file.metadata.size, file.uploadDate],
   );
 
-  const fileSize = bytes(file.metadata.size);
-
-  const closePhotoViewer = () => {
-    setAnimate(false);
-    setTimeout(() => dispatch(resetPopupSelect()), 200);
-  };
-
-  const downloadItem = () => {
+  const download = () => {
     downloadFileAPI(file._id);
   };
 
-  const outterWrapperClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (
-      (e.target as HTMLDivElement).id !== "outer-wrapper" ||
-      contextMenuState.selected
-    ) {
-      return;
-    }
-    setAnimate(false);
-    setTimeout(() => dispatch(resetPopupSelect()), 200);
-  };
-
-  const permissionText = (() => {
-    if (file.metadata.linkType === "one") {
-      return `Temporary`;
-    } else if (file.metadata.linkType === "public") {
-      return "Public";
-    } else {
-      return "Private";
-    }
-  })();
-
   const copyName = () => {
     navigator.clipboard.writeText(file.filename);
-    toast.success("Filename Copied");
+    showSnackbar("Filename copied");
   };
 
   useEffect(() => {
-    setAnimate(true);
-  }, []);
-
-  useEffect(() => {
-    const handleBack = () => {
-      dispatch(resetPopupSelect());
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !moreMenu.open) {
+        e.stopPropagation();
+        close();
+      }
     };
-    window.addEventListener("popstate", handleBack);
-
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("popstate", close);
     return () => {
-      window.removeEventListener("popstate", handleBack);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("popstate", close);
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moreMenu.open]);
 
   return (
     <div
-      className="w-screen dynamic-height bg-black/80 absolute top-0 left-0 right-0 bottom-0 z-50 flex justify-center items-center flex-col"
-      id="outer-wrapper"
-      onClick={outterWrapperClick}
+      className="file-preview"
+      role="dialog"
+      aria-modal="true"
+      aria-label={file.filename}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) close();
+      }}
     >
-      {contextMenuState.selected && (
-        <div onClick={clickStopPropagation}>
-          <ContextMenu
-            quickItemMode={false}
-            contextSelected={contextMenuState}
-            closeContext={closeContextMenu}
-            file={file}
+      <header className="file-preview__bar">
+        <IconButton
+          icon="arrow-back"
+          label="Close"
+          className="file-preview__icon-button"
+          onClick={close}
+          autoFocus
+        />
+        <FileTypeIcon filename={file.filename} size={24} />
+        <h1 className="file-preview__name" title={file.filename}>
+          {file.filename}
+        </h1>
+        <div className="file-preview__actions">
+          <IconButton
+            icon="download"
+            label="Download"
+            className="file-preview__icon-button"
+            onClick={download}
+          />
+          <IconButton
+            ref={moreMenu.anchorRef}
+            icon="more-vert"
+            label="More actions"
+            className="file-preview__icon-button"
+            aria-haspopup="menu"
+            aria-expanded={moreMenu.open}
+            onClick={moreMenu.toggle}
           />
         </div>
-      )}
+      </header>
       <div
-        className="absolute top-5 flex justify-between w-full"
-        id="actions-wrapper"
+        className="file-preview__stage"
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget) close();
+        }}
       >
-        <div className="ml-4 flex items-center">
-          <span className="inline-flex items-center mr-4 max-w-7 min-w-7 min-h-7 max-h-7">
-            <div
-              className="h-7 w-7 bg-red-500 rounded-md flex flex-row justify-center items-center"
-              style={{ background: imageColor }}
-            >
-              <span className="font-semibold text-[9.5px] text-white">
-                {fileExtension}
-              </span>
-            </div>
-          </span>
-          <p className="text-md text-white text-ellipsis overflow-hidden max-w-[200px] md:max-w-[600px] whitespace-nowrap">
-            {file.filename}
-          </p>
-        </div>
-        <div className="flex mr-4">
-          <div onClick={onContextMenu} id="action-context-wrapper">
-            <ActionsIcon
-              className="pointer text-white w-h h-6 mr-4 cursor-pointer"
-              id="action-context-icon"
-            />
-          </div>
-
-          <div onClick={closePhotoViewer} id="action-close-wrapper">
-            <CloseIcon
-              className="pointer text-white w-6 h-6 cursor-pointer"
-              id="action-close-icon"
-            />
-          </div>
+        <div className="file-preview__card">
+          <FileTypeIcon filename={file.filename} size={64} />
+          <h2 className="file-preview__title">No preview available</h2>
+          <p className="file-preview__meta">{details}</p>
+          <Button variant="filled" icon="download" onClick={download}>
+            Download
+          </Button>
         </div>
       </div>
-      <div
-        className="w-[90%] sm:w-[500px] p-6 bg-white rounded-md animate-easy"
-        style={{ marginTop: !animate ? "calc(100vh + 350px" : 0 }}
+      <Menu
+        {...moreMenu.props}
+        className="dialog-menu"
+        placement="bottom-end"
+        aria-label="More actions"
       >
-        <div className="bg-light-primary p-6 rounded-md flex items-center space-x-2">
-          <input
-            className="rounded-md w-full text-xs h-10 p-2"
-            value={file.filename}
-          />
-          <button
-            className="bg-primary text-white hover:bg-primary-hover text-xs w-24 min-w-20 p-1 py-3 rounded-md"
-            onClick={copyName}
+        <MenuItem icon="download" onSelect={download}>
+          Download
+        </MenuItem>
+        {!trashed && (
+          <MenuItem
+            icon="share"
+            onSelect={() => {
+              close();
+              openShareItemModal(file);
+            }}
           >
-            Copy name
-          </button>
-        </div>
-        <p className="mt-4">File details</p>
-        <div className="mt-2 text-xs space-y-2">
-          <div className="flex flex-row items-center">
-            {!file.metadata.linkType && <LockIcon className="w-5 h-5" />}
-            {file.metadata.linkType === "one" && (
-              <OneIcon className="w-5 h-5" />
-            )}
-            {file.metadata.linkType === "public" && (
-              <PublicIcon className="w-5 h-5" />
-            )}
-            <p className="ml-2 text-gray-500">{permissionText}</p>
-          </div>
-          <div className="flex flex-row items-center">
-            <StorageIcon className="w-5 h-5" />
-            <p className="ml-2 text-gray-500">{fileSize}</p>
-          </div>
-          <div className="flex flex-row items-center" items-center>
-            <CalendarIcon className="w-5 h-5" />
-            <p className="ml-2 text-gray-500">{formattedDate}</p>
-          </div>
-          <div className="flex w-full justify-center items-center pt-4">
-            <button
-              className="bg-primary text-white hover:bg-primary-hover text-xs p-1 py-3 rounded-md flex items-center justify-center w-40 space-x-2"
-              onClick={downloadItem}
+            Share
+          </MenuItem>
+        )}
+        <MenuItem icon="copy" onSelect={copyName}>
+          Copy filename
+        </MenuItem>
+        {!trashed && (
+          <>
+            <MenuDivider />
+            <MenuItem
+              icon="rename"
+              onSelect={() => {
+                close();
+                renameItem(file, null);
+              }}
             >
-              <DownloadIcon className="w-5 h-5" />
-              <p>Download</p>
-            </button>
-          </div>
-        </div>
-      </div>
+              Rename
+            </MenuItem>
+            <MenuItem
+              icon="move"
+              onSelect={() => {
+                close();
+                openMoveItemModal(file, null);
+              }}
+            >
+              Move to
+            </MenuItem>
+            <MenuItem
+              icon="delete"
+              onSelect={() => {
+                close();
+                trashItem(file, null);
+              }}
+            >
+              Move to trash
+            </MenuItem>
+          </>
+        )}
+      </Menu>
     </div>
   );
 };

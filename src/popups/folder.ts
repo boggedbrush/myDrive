@@ -1,69 +1,27 @@
-import Swal from "sweetalert2";
+import { confirmDialog, promptDialog } from "../components/DialogHost";
 
-export const renameFolderPopup = async (folderName: string) => {
-  const result = await Swal.fire({
-    title: "Enter A folder Name",
-    input: "text",
-    inputValue: folderName,
-    showCancelButton: true,
-    inputValidator: (value) => {
-      if (!value) {
-        return "Please Enter a Name";
-      }
-    },
+export const renameFolderPopup = async (folderName: string) =>
+  promptDialog({
+    title: "Rename",
+    label: "Name",
+    value: folderName,
+    confirmLabel: "OK",
+    validate: (value) => (value.trim() ? undefined : "Enter a name"),
   });
-  return result.value;
-};
 
-export const deleteFolderPopup = async () => {
-  const result = await Swal.fire({
-    title: "Delete folder?",
-    text: "You will not be able to recover this folder.",
-    icon: "warning",
-    showCancelButton: true,
-    confirmButtonColor: "#3085d6",
-    cancelButtonColor: "#d33",
-    confirmButtonText: "Yes",
+export const deleteFolderPopup = async () =>
+  confirmDialog({
+    title: "Delete forever?",
+    text: "This folder and everything in it will be deleted forever and you won't be able to restore it.",
+    confirmLabel: "Delete forever",
   });
-  return result.value;
-};
 
-export const showCreateFolderPopup = async (defaultName = "Untitled folder") => {
-  const result = await Swal.fire<string>({
+export const showCreateFolderPopup = async (defaultName = "Untitled folder") =>
+  promptDialog({
     title: "New folder",
-    input: "text",
-    inputValue: defaultName,
-    inputAttributes: {
-      "aria-label": "Folder name",
-      autocomplete: "off",
-    },
-    showCancelButton: true,
-    confirmButtonText: "Create",
-    cancelButtonText: "Cancel",
-    reverseButtons: true,
-    buttonsStyling: false,
-    customClass: {
-      container: "drive-folder-dialog-backdrop",
-      popup: "drive-folder-dialog",
-      title: "drive-folder-dialog__title",
-      input: "drive-folder-dialog__input",
-      actions: "drive-folder-dialog__actions",
-      confirmButton:
-        "drive-folder-dialog__button drive-folder-dialog__button--confirm",
-      cancelButton:
-        "drive-folder-dialog__button drive-folder-dialog__button--cancel",
-      validationMessage: "drive-folder-dialog__validation",
-    },
-    didOpen: () => {
-      Swal.getInput()?.select();
-    },
-    inputValidator: (value) => {
-      if (!value?.trim()) {
-        return "Enter a folder name";
-      }
-    },
-    preConfirm: (value) => value.trim(),
+    label: "Folder name",
+    value: defaultName,
+    confirmLabel: "Create",
+    transform: (value) => value.trim(),
+    validate: (value) => (value ? undefined : "Enter a folder name"),
   });
-
-  return result.isConfirmed ? result.value : undefined;
-};

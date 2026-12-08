@@ -1,266 +1,313 @@
 // =============================================================================
-// Context menu, multi-select toolbar, right details panel contents
+// Context menu, selection toolbar, right details panel contents
 // Owner: menus agent
-// Only the owning agent edits this file. Use tokens from src/styles/theme.css
-// (var(--color-*), var(--shadow-elevation-*), var(--shape-*), var(--type-*))
-// and mixins from src/styles/_mixins.scss. Legacy --drive-* variables are
-// aliases of the tokens (see _shell.scss) and can be replaced as you go.
+// The menu itself is the shared Menu primitive (.ui-menu); this partial only
+// adds the context-menu specifics (bottom sheet on touch), the inline
+// selection toolbar and the details pane.
 // =============================================================================
 @use "../mixins" as *;
 
+// ---- Context menu -----------------------------------------------------------
+.drive-context-host {
+  display: contents;
+}
+
 .drive-context-menu {
-  position: fixed;
-  z-index: 50;
-  width: 320px;
-  max-width: calc(100vw - 24px);
   padding: 8px 0;
-  overflow: hidden;
-  border: 1px solid var(--drive-border-soft);
-  border-radius: 8px;
-  background: #1f1f1f;
-  box-shadow:
-    0 8px 24px rgba(0, 0, 0, 0.34),
-    0 2px 6px rgba(0, 0, 0, 0.36);
-  color: var(--drive-text);
-  transform-origin: top left;
-  transition:
-    opacity 120ms ease,
-    transform 120ms ease;
+  border-radius: var(--shape-xs);
+  box-shadow: var(--shadow-elevation-3);
 }
 
-.drive-context-menu--hidden {
-  opacity: 0;
-  pointer-events: none;
-  transform: scale(0.98);
+.drive-context-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-menu) - 1);
+  background: var(--color-scrim);
+  opacity: 0.32;
+  animation: drive-context-fade var(--motion-duration-short3)
+    var(--ease-standard);
 }
 
-.drive-context-menu--visible {
-  opacity: 1;
-  transform: scale(1);
+@keyframes drive-context-fade {
+  from {
+    opacity: 0;
+  }
 }
 
-.drive-context-menu__group {
-  padding: 0;
+@keyframes drive-context-sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
 }
 
-.drive-context-menu__divider {
-  height: 1px;
-  margin: 2px 0;
-  background: var(--drive-border);
+// Below the desktop breakpoint the menu is a bottom sheet with 48px rows.
+@include mobile {
+  .drive-context-menu--sheet {
+    top: auto !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none;
+    max-height: 80dvh !important;
+    padding: 0 0 max(8px, env(safe-area-inset-bottom));
+    border-radius: var(--shape-xl) var(--shape-xl) 0 0;
+    background: var(--color-surface-container-low);
+    box-shadow: var(--shadow-elevation-3);
+
+    &[data-visible="true"] {
+      animation: drive-context-sheet-in var(--motion-duration-medium2)
+        var(--ease-emphasized);
+    }
+
+    .ui-menu__item {
+      min-height: 48px;
+      padding: 0 24px;
+    }
+
+    .ui-menu__divider {
+      margin: 4px 0;
+    }
+  }
+
+  .drive-context-menu__title {
+    @include truncate;
+    padding: 16px 24px 12px;
+    border-bottom: 1px solid var(--color-divider);
+    margin-bottom: 4px;
+    color: var(--color-on-surface);
+    font: var(--type-title-medium);
+  }
 }
 
-.drive-context-menu__item {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
-  align-items: center;
+// ---- Selection toolbar ------------------------------------------------------
+.drive-selection-bar {
+  display: flex;
   width: 100%;
-  min-height: 36px;
-  padding: 0 12px;
-  gap: 12px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--drive-text);
-  font-size: 14px;
-  line-height: 20px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.drive-context-menu__item:hover,
-.drive-context-menu__item:focus-visible {
-  background: #2b2c2f;
-  color: #fff;
-}
-
-.drive-context-menu__item--danger:hover,
-.drive-context-menu__item--danger:focus-visible {
-  color: #f28b82;
-}
-
-.drive-context-menu__icon {
-  display: inline-flex;
+  height: 48px;
+  min-width: 0;
+  flex: none;
   align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  color: var(--drive-muted);
+  gap: 4px;
+  padding: 0 4px;
+  border-radius: var(--shape-full);
+  background: var(--color-secondary-container);
+  color: var(--color-on-secondary-container);
+
+  .ui-icon-button {
+    color: var(--color-on-secondary-container);
+  }
 }
 
-.drive-context-menu__icon svg {
-  width: 18px;
-  height: 18px;
+.drive-selection-bar__count {
+  @include truncate;
+  min-width: 0;
+  padding: 0 8px;
+  font: var(--type-title-small);
+  user-select: none;
 }
 
-
-.drive-right-section {
-  color: var(--drive-muted);
-  background: transparent;
-}
-
-.drive-utility-rail {
-  width: 56px;
-  min-width: 56px;
-  max-width: 56px;
-  justify-content: center;
-}
-
-.drive-utility-stack {
+.drive-selection-bar__actions {
   display: flex;
-  width: 56px;
-  flex-direction: column;
+  min-width: 0;
+  flex: 1;
   align-items: center;
-  gap: 10px;
-  padding-top: 13px;
+  gap: 0;
+  margin-left: 16px;
 }
 
-.drive-utility-stack button,
-.drive-details__actions button {
-  display: flex;
-  width: 40px;
-  height: 40px;
-  align-items: center;
-  justify-content: center;
-  padding: 9px;
-  border: 0;
-  border-radius: 50%;
-  color: var(--drive-muted);
-  background: transparent;
+// Mobile: Drive replaces the app bar with the selection bar.
+@include mobile {
+  .drive-selection-bar {
+    position: fixed;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: calc(var(--z-menu) - 2);
+    height: 56px;
+    padding: 0 4px;
+    border-radius: 0;
+    background: var(--color-surface-container-high);
+    color: var(--color-on-surface);
+
+    .ui-icon-button {
+      color: var(--color-on-surface);
+    }
+  }
+
+  .drive-selection-bar__actions {
+    justify-content: flex-end;
+    margin-left: 0;
+  }
+
+  .drive-selection-bar__count {
+    font: var(--type-title-medium);
+  }
 }
 
-.drive-utility-stack button:hover,
-.drive-details__actions button:hover {
-  color: var(--drive-text);
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.drive-utility-stack button svg,
-.drive-details__actions button svg {
-  width: 22px;
-  height: 22px;
-  fill: currentColor;
-}
-
-.drive-utility-stack__divider {
-  width: 20px;
-  height: 1px;
-  margin: 5px 0;
-  background: var(--drive-border-soft);
-}
-
+// ---- Details panel ----------------------------------------------------------
 // Sits inside the shell's .drive-details-frame__panel (rounded surface).
 .drive-details-panel {
+  display: flex;
   width: 100%;
   min-height: 100%;
-  overflow: hidden;
+  flex-direction: column;
   color: var(--color-on-surface);
   background: transparent;
+
+  &--empty {
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 24px;
+    color: var(--color-on-surface-variant);
+    font: var(--type-body-medium);
+    text-align: center;
+
+    p {
+      margin: 0;
+    }
+  }
 }
 
-.drive-details {
-  background: transparent;
-}
-
-.drive-details__banner {
-  position: relative;
+.drive-details__header {
   display: flex;
-  height: 64px;
+  min-height: 64px;
+  flex: none;
   align-items: center;
-  padding: 0 16px;
-  border-bottom: 2px solid;
+  gap: 16px;
+  padding: 12px 12px 12px 24px;
 }
 
-.drive-details__type {
-  display: flex;
-  min-width: 40px;
-  height: 24px;
-  align-items: center;
-  justify-content: center;
-  padding: 0 8px;
-  border-radius: 5px;
-  color: #fff;
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-}
-
-.drive-details__close {
-  position: absolute;
-  top: 12px;
-  right: 10px;
-  display: flex;
-  width: 40px;
-  height: 40px;
-  align-items: center;
-  justify-content: center;
-  padding: 10px;
-  border: 0;
-  border-radius: 50%;
-  color: var(--drive-muted);
-  background: transparent;
-}
-
-.drive-details__close:hover {
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.drive-details__close svg {
-  width: 20px;
-  height: 20px;
-  fill: currentColor;
-}
-
-.drive-details__name,
-.drive-details__information {
-  padding: 20px;
-}
-
-.drive-details__name p {
+.drive-details__title {
+  min-width: 0;
+  flex: 1;
   margin: 0;
   overflow: hidden;
-  color: var(--drive-text);
-  font-size: 15px;
-  font-weight: 500;
+  color: var(--color-on-surface);
+  font: var(--type-title-medium);
   overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
-.drive-details__information {
-  padding-top: 0;
+.drive-details__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 24px 24px;
+}
+
+.drive-details__preview {
+  @include reset-button;
+  display: flex;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: var(--shape-md);
+  background: var(--color-surface-container-low);
+
+  &--button {
+    cursor: pointer;
+
+    &:focus-visible {
+      @include focus-ring;
+    }
+  }
+}
+
+.drive-details__thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.drive-details__section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-divider);
+  margin-top: 8px;
+
+  &:first-of-type {
+    border-top: 0;
+  }
 }
 
 .drive-details__heading {
-  margin: 0 0 12px;
-  color: var(--drive-text);
-  font-size: 14px;
-  font-weight: 500;
+  margin: 0;
+  color: var(--color-on-surface);
+  font: var(--type-title-small);
+}
+
+.drive-details__access {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.drive-details__access-icon {
+  display: inline-flex;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--shape-full);
+  background: var(--color-surface-container);
+  color: var(--color-on-surface-variant);
+}
+
+.drive-details__access-text {
+  display: flex;
+  flex-direction: column;
+
+  span:first-child {
+    font: var(--type-body-medium);
+  }
+
+  span:last-child {
+    color: var(--color-on-surface-variant);
+    font: var(--type-body-small);
+  }
+}
+
+.drive-details__list {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
 }
 
 .drive-details__row {
   display: flex;
-  min-height: 36px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  border-bottom: 1px solid var(--drive-border-soft);
-  color: var(--drive-text);
-  font-size: 13px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+
+  dt {
+    color: var(--color-on-surface-variant);
+    font: var(--type-label-medium);
+  }
+
+  dd {
+    min-width: 0;
+    margin: 0;
+    color: var(--color-on-surface);
+    font: var(--type-body-medium);
+    overflow-wrap: anywhere;
+  }
 }
 
-.drive-details__row span:first-child {
-  color: var(--drive-subtle);
+.drive-details__location {
+  max-width: 100%;
+  margin-top: 2px;
 }
-
-.drive-details__row span:last-child {
-  overflow: hidden;
-  text-align: right;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.drive-details__actions {
-  display: flex;
-  justify-content: space-around;
-  padding: 8px;
-  border-top: 1px solid var(--drive-border-soft);
-}
-

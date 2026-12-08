@@ -10,9 +10,8 @@ import mobilecheck from "../../utils/mobileCheck";
 import classNames from "classnames";
 import { useContextMenu } from "../../hooks/contextMenu";
 import ContextMenu from "../ContextMenu/ContextMenu";
-import PlayButtonIcon from "../../icons/PlayIcon";
 import getBackendURL from "../../utils/getBackendURL";
-import AlertIcon from "../../icons/AlertIcon";
+import { Icon } from "../ui";
 
 type MediaItemType = {
   file: FileInterface;
@@ -83,12 +82,38 @@ const MediaItem: React.FC<MediaItemType> = memo(({ file }) => {
     lastSelected.current = Date.now();
   };
 
+  const toggleSelect = (e: React.SyntheticEvent) => {
+    e.stopPropagation();
+    dispatch(
+      setMultiSelectMode([
+        { type: "file", id: file._id, file: file, folder: null },
+      ])
+    );
+  };
+
+  const selected = elementSelected || elementMultiSelected;
+
   return (
     <div
-      className={classNames("h-[100px] bg-black cursor-pointer relative", {
-        "border-4 border-[#3c85ee]": elementSelected || elementMultiSelected,
+      className={classNames("media-tile", {
+        "media-tile--selected": selected,
+        "media-tile--selecting": multiSelectMode,
       })}
+      role="button"
+      tabIndex={0}
+      aria-label={`${file.metadata.isVideo ? "Video" : "Photo"} ${file.filename}`}
+      aria-pressed={selected}
       onClick={mediaItemClick}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === "Enter") {
+          e.preventDefault();
+          dispatch(setPopupSelect({ type: "file", file }));
+        } else if (e.key === " ") {
+          e.preventDefault();
+          toggleSelect(e);
+        }
+      }}
       onContextMenu={onContextMenu}
       onTouchStart={onTouchStart}
       onTouchMove={onTouchMove}
@@ -104,23 +129,40 @@ const MediaItem: React.FC<MediaItemType> = memo(({ file }) => {
           />
         </div>
       )}
-      {file.metadata.isVideo && !thumbnailError && (
-        <div className="w-full h-full absolute flex justify-center items-center text-white">
-          <PlayButtonIcon className="w-[50px] h-[50px]" />
-        </div>
+      <div className="media-tile__frame">
+        {!thumbnailError && (
+          <img
+            className="media-tile__image disable-force-touch"
+            src={thumbnail}
+            alt=""
+            loading="lazy"
+            draggable={false}
+            onError={() => setThumbnailError(true)}
+          />
+        )}
+        {thumbnailError && (
+          <div className="media-tile__error" title="Couldn't load thumbnail">
+            <Icon name="error" size={28} />
+          </div>
+        )}
+        <div className="media-tile__scrim" aria-hidden="true" />
+      </div>
+      {file.metadata.isVideo && (
+        <span className="media-tile__badge" aria-hidden="true">
+          <Icon name="play" size={16} filled />
+        </span>
       )}
-      {!thumbnailError && (
-        <img
-          className="object-cover h-full w-full disable-force-touch"
-          src={thumbnail}
-          onError={() => setThumbnailError(true)}
-        />
-      )}
-      {thumbnailError && (
-        <div className="w-full h-full flex justify-center items-center">
-          <AlertIcon className="w-7 h-7 text-red-500" />
-        </div>
-      )}
+      <button
+        type="button"
+        className="media-tile__check"
+        aria-label={selected ? "Deselect" : "Select"}
+        aria-pressed={selected}
+        tabIndex={-1}
+        onClick={toggleSelect}
+        onDoubleClick={(e) => e.stopPropagation()}
+      >
+        <Icon name="check" size={16} />
+      </button>
     </div>
   );
 });

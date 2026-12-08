@@ -1,145 +1,225 @@
 import bytes from "bytes";
-import { memo, useMemo } from "react";
-import { useDispatch } from "react-redux";
-import { getFileColor, getFileExtension } from "../../utils/files";
-import { useAppSelector } from "../../hooks/store";
-import { resetSelected } from "../../reducers/selected";
-import CloseIcon from "../../icons/CloseIcon";
 import dayjs from "dayjs";
+import { memo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router";
+import { useAppDispatch, useAppSelector } from "../../hooks/store";
+import {
+  resetSelected,
+  setPopupSelect,
+  setShareModal,
+} from "../../reducers/selected";
+import { getFolderInfoAPI } from "../../api/foldersAPI";
+import getBackendURL from "../../utils/getBackendURL";
+import { useUtils } from "../../hooks/utils";
+import {
+  Button,
+  Chip,
+  FILE_KIND_LABELS,
+  FileTypeIcon,
+  getFileKind,
+  Icon,
+  IconButton,
+} from "../ui";
+import type { FileKind } from "../ui";
+import { FileInterface } from "../../types/file";
+import { FolderInterface } from "../../types/folders";
+
+type Selection = {
+  file: FileInterface | null;
+  folder: FolderInterface | null;
+};
+
+const formatDate = (value?: string | Date) =>
+  value ? dayjs(value).format("MMM D, YYYY, h:mm A") : "";
+
+const Row = ({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) => (
+  <div className="drive-details__row">
+    <dt>{label}</dt>
+    <dd>{children}</dd>
+  </div>
+);
+
+const LocationChip = ({
+  parentId,
+  isTrash,
+}: {
+  parentId: string;
+  isTrash: boolean;
+}) => {
+  const navigate = useNavigate();
+  const isRoot = !parentId || parentId === "/";
+  const { data: parent } = useQuery({
+    queryKey: ["folder", { id: isRoot ? undefined : parentId }],
+    queryFn: getFolderInfoAPI,
+    enabled: !isRoot,
+  });
+
+  const label = isRoot ? (isTrash ? "Trash" : "My Drive") : parent?.name || "...";
+  const go = () => {
+    if (isRoot) navigate(isTrash ? "/trash" : "/my-drive");
+    else navigate(isTrash ? `/folder-trash/${parentId}` : `/folder/${parentId}`);
+  };
+
+  return (
+    <Chip
+      label={label}
+      icon={<FileTypeIcon kind="folder" size={18} />}
+      onClick={go}
+      className="drive-details__location"
+    />
+  );
+};
 
 const RightSection = memo(() => {
   const selectedItem = useAppSelector((state) => state.selected.mainSection);
-  const dispatch = useDispatch();
+  const dispatch = useAppDispatch();
+  const { isTrash } = useUtils();
+  const [failedThumb, setFailedThumb] = useState("");
 
-  const formattedName = useMemo(() => {
-    if (!selectedItem.id) return "";
-    const name = selectedItem.file?.filename || selectedItem.folder?.name || "";
-    const maxLength = 66;
-    const ellipsis = "...";
-    if (name.length <= maxLength) {
-      return name;
-    }
+  // Keep showing the last selection while the frame animates closed.
+  const last = useRef<Selection | null>(null);
+  if (selectedItem.id !== "" && (selectedItem.file || selectedItem.folder)) {
+    last.current = { file: selectedItem.file, folder: selectedItem.folder };
+  }
+  const current = last.current;
 
-    const startLength = Math.ceil((maxLength - ellipsis.length) / 2);
-    const endLength = Math.floor((maxLength - ellipsis.length) / 2);
+  const reset = () => dispatch(resetSelected());
 
-    const start = name.slice(0, startLength);
-    const end = name.slice(-endLength);
+  if (!current) {
+    return (
+      <div className="drive-details-panel drive-details-panel--empty">
+        <Icon name="info" size={48} />
+        <p>Select an item to see the details</p>
+      </div>
+    );
+  }
 
-    return `${start}${ellipsis}${end}`;
-  }, [
-    selectedItem?.id,
-    selectedItem?.file?.filename,
-    selectedItem?.folder?.name,
-  ]);
+  const { file, folder } = current;
+  const name = file?.filename || folder?.name || "";
+  const kind: FileKind = file ? getFileKind(file.filename) : "folder";
+  const typeLabel = FILE_KIND_LABELS[kind];
+  const itemId = file?._id || folder?._id || "";
+  const thumbSrc =
+    file?.metadata.hasThumbnail && file.metadata.thumbnailID
+      ? `${getBackendURL()}/file-service/thumbnail/${file.metadata.thumbnailID}`
+      : "";
+  const showThumb = !!thumbSrc && failedThumb !== itemId;
+  const linkType = file?.metadata.link ? file.metadata.linkType : undefined;
+  const hasLink = !!file?.metadata.link;
+  const parentId = file ? file.metadata.parent : folder?.parent || "/";
 
-  const formattedDate = useMemo(() => {
-    const date =
-      selectedItem.file?.uploadDate || selectedItem.folder?.createdAt;
-    return dayjs(date).format("MM/DD/YYYY");
-  }, [selectedItem?.file?.uploadDate, selectedItem.folder?.createdAt]);
-
-  const fileSize = bytes(selectedItem.file?.length || 0);
-
-  const fileExtension = (() => {
-    if (!selectedItem?.file?.filename) return null;
-    return getFileExtension(selectedItem.file.filename);
-  })();
-
-  const reset = () => {
-    dispatch(resetSelected());
-  };
-
-  const bannerBackgroundColor = (() => {
-    if (selectedItem.file) {
-      return getFileColor(selectedItem.file.filename);
-    } else if (selectedItem.folder) {
-      return "#3c85ee";
-    } else {
-      return "#3c85ee";
-    }
-  })();
-
-  const bannerText = (() => {
-    if (selectedItem.file) {
-      return getFileExtension(selectedItem.file.filename);
-    } else if (selectedItem.folder) {
-      return "Folder";
-    } else {
-      return "";
-    }
-  })();
-
-  if (selectedItem.id === "") return null;
+  const preview = (
+    <>
+      {showThumb ? (
+        <img
+          src={thumbSrc}
+          alt=""
+          className="drive-details__thumb"
+          onError={() => setFailedThumb(itemId)}
+        />
+      ) : (
+        <FileTypeIcon kind={kind} size={72} />
+      )}
+    </>
+  );
 
   return (
-    <div className="drive-right-section drive-details-panel !hidden desktopMode:!flex right-0 relative">
-      <div className="drive-details w-full flex flex-col justify-between">
-        <div>
-          <div
-            className="drive-details__banner"
-            style={{ borderColor: bannerBackgroundColor }}
-          >
-            <div
-              className="drive-details__type"
-              style={{ background: bannerBackgroundColor }}
-            >
-              {bannerText}
-            </div>
-            <button
-              type="button"
-              className="drive-details__close"
-              aria-label="Close details"
-              onClick={reset}
-            >
-              <CloseIcon />
-            </button>
-          </div>
-          <div className="drive-details__name">
-            <p>{formattedName}</p>
-          </div>
+    <div className="drive-details-panel">
+      <header className="drive-details__header">
+        <FileTypeIcon kind={kind} size={24} />
+        <h2 className="drive-details__title" title={name}>
+          {name}
+        </h2>
+        <IconButton
+          icon="close"
+          label="Close details"
+          onClick={reset}
+          size="sm"
+        />
+      </header>
 
-          <div className="drive-details__information">
-            <p className="drive-details__heading">Information</p>
-            <div>
-              <div className="drive-details__row">
-                <span>Type</span>
-                <span>{selectedItem.file ? fileExtension : "Folder"}</span>
-              </div>
-              <div
-                className="drive-details__row"
-                style={
-                  !selectedItem.file
-                    ? { display: "none" }
-                    : { display: "flex" }
-                }
-              >
-                <span>Size</span>
-                <span>{fileSize}</span>
-              </div>
-              <div className="drive-details__row">
-                <span>Created</span>
-                <span>{formattedDate}</span>
-              </div>
-              <div
-                className="drive-details__row"
-                style={
-                  !selectedItem.file
-                    ? { display: "none" }
-                    : { display: "flex" }
-                }
-              >
-                <span>Access</span>
-                <span>
-                  {selectedItem.file?.metadata.link ? "Public" : "Private"}
-                </span>
-              </div>
+      <div className="drive-details__body">
+        {file && !isTrash ? (
+          <button
+            type="button"
+            className="drive-details__preview drive-details__preview--button"
+            aria-label={`Preview ${name}`}
+            onClick={() => dispatch(setPopupSelect({ type: "file", file }))}
+          >
+            {preview}
+          </button>
+        ) : (
+          <div className="drive-details__preview">{preview}</div>
+        )}
+
+        <section className="drive-details__section">
+          <h3 className="drive-details__heading">Who has access</h3>
+          <div className="drive-details__access">
+            <span className="drive-details__access-icon">
+              <Icon name={hasLink ? "public" : "lock"} size={20} />
+            </span>
+            <div className="drive-details__access-text">
+              <span>{hasLink ? "Anyone with the link" : "Private"}</span>
+              <span>
+                {hasLink
+                  ? linkType === "one"
+                    ? "One-time link"
+                    : "Public link"
+                  : "Only you can access"}
+              </span>
             </div>
           </div>
-        </div>
+          {file && !isTrash && (
+            <Button
+              variant="outlined"
+              size="sm"
+              onClick={() => dispatch(setShareModal(file))}
+            >
+              Manage access
+            </Button>
+          )}
+        </section>
+
+        <section className="drive-details__section">
+          <h3 className="drive-details__heading">
+            {folder ? "Folder details" : "File details"}
+          </h3>
+          <dl className="drive-details__list">
+            <Row label="Type">{typeLabel}</Row>
+            {file && <Row label="Size">{bytes(file.length)}</Row>}
+            <Row label="Location">
+              <LocationChip parentId={parentId} isTrash={isTrash} />
+            </Row>
+            <Row label="Owner">me</Row>
+            <Row label="Modified">
+              {formatDate(file ? file.uploadDate : folder?.updatedAt)}
+            </Row>
+            <Row label="Created">
+              {formatDate(file ? file.uploadDate : folder?.createdAt)}
+            </Row>
+            {file && (
+              <Row label="Link">
+                {hasLink
+                  ? linkType === "one"
+                    ? "One-time link"
+                    : "Public link"
+                  : "None"}
+              </Row>
+            )}
+          </dl>
+        </section>
       </div>
     </div>
   );
 });
+
+RightSection.displayName = "RightSection";
 
 export default RightSection;

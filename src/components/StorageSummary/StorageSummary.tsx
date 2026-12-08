@@ -1,5 +1,15 @@
 import { useStorageUsage } from "../../hooks/files";
 import formatStorageSize from "../../utils/formatStorageSize";
+import Tooltip from "../ui/Tooltip";
+
+type Segment = {
+  key: "system" | "mydrive" | "free";
+  label: string;
+  bytes: number;
+};
+
+const percentOf = (part: number, total: number) =>
+  total > 0 ? Math.max(0, Math.min(100, (part / total) * 100)) : 0;
 
 const StorageSummary = () => {
   const { data: storageUsage } = useStorageUsage();
@@ -9,49 +19,65 @@ const StorageSummary = () => {
   const system = storageUsage?.system || 0;
   const myDrive = storageUsage?.myDrive || 0;
   const free = storageUsage?.free || 0;
-  const systemPercent = total ? Math.min(100, (system / total) * 100) : 0;
-  const myDrivePercent = total ? Math.min(100, (myDrive / total) * 100) : 0;
+
+  const segments: Segment[] = [
+    { key: "system", label: "System", bytes: system },
+    { key: "mydrive", label: "myDrive", bytes: myDrive },
+    { key: "free", label: "Free", bytes: free },
+  ];
+
+  const description = segments
+    .map((s) => `${formatStorageSize(s.bytes)} ${s.label}`)
+    .join(", ");
 
   return (
-    <section className="drive-storage-summary" aria-labelledby="storage-total">
-      <div className="drive-storage-summary__total" id="storage-total">
-        <strong>{formatStorageSize(used)}</strong>
-        {total > 0 && <span>of {formatStorageSize(total)} used</span>}
-      </div>
+    <section className="storage-summary" aria-labelledby="storage-total">
+      <h2 className="storage-summary__total" id="storage-total">
+        <span className="storage-summary__used">{formatStorageSize(used)}</span>
+        {total > 0 && (
+          <span className="storage-summary__of">
+            of {formatStorageSize(total)} used
+          </span>
+        )}
+      </h2>
 
       <div
-        className="drive-storage-summary__bar"
+        className="storage-summary__bar"
         role="img"
-        aria-label={`${formatStorageSize(system)} System, ${formatStorageSize(
-          myDrive
-        )} myDrive, ${formatStorageSize(free)} free`}
+        aria-label={description}
       >
-        <span
-          className="drive-storage-summary__segment drive-storage-summary__segment--system"
-          style={{ width: `${systemPercent}%` }}
-        />
-        <span
-          className="drive-storage-summary__segment drive-storage-summary__segment--mydrive"
-          style={{ width: `${myDrivePercent}%` }}
-        />
+        {segments.map((segment) => {
+          const width = percentOf(segment.bytes, total);
+          if (width <= 0) return null;
+          return (
+            <Tooltip
+              key={segment.key}
+              label={`${segment.label}: ${formatStorageSize(segment.bytes)}`}
+              placement="top"
+              delay={100}
+            >
+              <span
+                className={`storage-summary__segment storage-summary__segment--${segment.key}`}
+                style={{ width: `${width}%` }}
+              />
+            </Tooltip>
+          );
+        })}
       </div>
 
-      <dl className="drive-storage-summary__legend">
-        <div className="drive-storage-summary__legend-item drive-storage-summary__legend-item--system">
-          <dt>System</dt>
-          <dd>{formatStorageSize(system)}</dd>
-        </div>
-        <div className="drive-storage-summary__legend-item drive-storage-summary__legend-item--mydrive">
-          <dt>myDrive</dt>
-          <dd>{formatStorageSize(myDrive)}</dd>
-        </div>
-        <div className="drive-storage-summary__legend-item drive-storage-summary__legend-item--free">
-          <dt>Free</dt>
-          <dd>{formatStorageSize(free)}</dd>
-        </div>
+      <dl className="storage-summary__legend">
+        {segments.map((segment) => (
+          <div
+            key={segment.key}
+            className={`storage-summary__legend-item storage-summary__legend-item--${segment.key}`}
+          >
+            <dt>{segment.label}</dt>
+            <dd>{formatStorageSize(segment.bytes)}</dd>
+          </div>
+        ))}
       </dl>
 
-      <p className="drive-storage-summary__note">
+      <p className="storage-summary__note">
         System includes storage used by the operating system, applications,
         and data stored outside myDrive.
       </p>

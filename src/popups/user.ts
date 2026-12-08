@@ -1,11 +1,11 @@
-import Swal from "sweetalert2";
+import { confirmDialog } from "../components/DialogHost";
 
 export const emailVerificationSentPopup = async () => {
-  const result = await Swal.fire({
+  await confirmDialog({
     title: "Email verification sent",
-    icon: "success",
-    confirmButtonColor: "#3085d6",
-    confirmButtonText: "Okay",
+    text: "Check your inbox for the verification link.",
+    confirmLabel: "OK",
+    hideCancel: true,
   });
-  return result.value;
+  return true;
 };

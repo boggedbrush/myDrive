@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
 import { usePreferenceSetter } from "../../hooks/preferenceSetter";
+import { Switch } from "../ui";
+import {
+  SegmentedControl,
+  SettingsGroup,
+  SettingsRow,
+} from "./SettingsRow";
 
 const SettingsPageGeneral = () => {
   const [listViewStyle, setListViewStyle] = useState("list");
@@ -9,8 +15,7 @@ const SettingsPageGeneral = () => {
   const [loadThumbnails, setLoadThumbnails] = useState("enabled");
   const { setPreferences } = usePreferenceSetter();
 
-  const fileListStyleChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const value = e.target.value;
+  const fileListStyleChange = (value: string) => {
     setListViewStyle(value);
     if (value === "list") {
       window.localStorage.setItem("list-mode", "true");
@@ -20,8 +25,7 @@ const SettingsPageGeneral = () => {
     setPreferences();
   };
 
-  const sortByChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const value = e.target.value;
+  const sortByChange = (value: string) => {
     setSortBy(value);
     if (value === "name") {
       window.localStorage.setItem("sort-name", "true");
@@ -31,8 +35,7 @@ const SettingsPageGeneral = () => {
     setPreferences();
   };
 
-  const orderByChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const value = e.target.value;
+  const orderByChange = (value: string) => {
     setOrderBy(value);
 
     if (value === "ascending") {
@@ -43,10 +46,8 @@ const SettingsPageGeneral = () => {
     setPreferences();
   };
 
-  const singleClickFoldersChange = (
-    e: React.ChangeEvent<HTMLSelectElement>
-  ) => {
-    const value = e.target.value;
+  const singleClickFoldersChange = (enabled: boolean) => {
+    const value = enabled ? "enabled" : "disabled";
     setSingleClickFolders(value);
 
     if (value === "enabled") {
@@ -57,8 +58,8 @@ const SettingsPageGeneral = () => {
     setPreferences();
   };
 
-  const loadThumbnailsChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const value = e.target.value;
+  const loadThumbnailsChange = (enabled: boolean) => {
+    const value = enabled ? "enabled" : "disabled";
     setLoadThumbnails(value);
 
     if (value === "disabled") {
@@ -97,93 +98,77 @@ const SettingsPageGeneral = () => {
   }, []);
 
   return (
-    <section
-      className="drive-settings-section"
-      aria-labelledby="general-settings-title"
-    >
-      <header className="drive-settings-section__header">
-        <h2 id="general-settings-title">General</h2>
-        <p>Choose how files are displayed and opened.</p>
-      </header>
+    <div className="settings-section" role="tabpanel" aria-labelledby="settings-tab-general">
+      <h2 className="settings-section__title">General</h2>
 
-      <div className="drive-settings-group">
-        <div className="drive-settings-row">
-          <label className="drive-settings-row__copy" htmlFor="file-layout">
-            <h3>File layout</h3>
-            <p>Default view for folders and search results</p>
-          </label>
-          <select
-            id="file-layout"
+      <SettingsGroup title="Display">
+        <SettingsRow
+          label="File layout"
+          description="Default view for folders and search results"
+        >
+          <SegmentedControl
+            label="File layout"
             value={listViewStyle}
             onChange={fileListStyleChange}
-            className="drive-settings-select"
-          >
-            <option value="grid">Grid</option>
-            <option value="list">List</option>
-          </select>
-        </div>
-        <div className="drive-settings-row">
-          <label className="drive-settings-row__copy" htmlFor="file-sort">
-            <h3>Sort files by</h3>
-            <p>Choose the primary ordering for files</p>
-          </label>
-          <select
-            id="file-sort"
+            options={[
+              { value: "grid", label: "Grid", icon: "grid-view" },
+              { value: "list", label: "List", icon: "list-view" },
+            ]}
+          />
+        </SettingsRow>
+        <SettingsRow
+          label="File thumbnails"
+          description="Show image and video previews when available"
+        >
+          <Switch
+            checked={loadThumbnails === "enabled"}
+            onChange={loadThumbnailsChange}
+            aria-label="File thumbnails"
+          />
+        </SettingsRow>
+        <SettingsRow
+          label="Open folders with one click"
+          description="Otherwise, double-click to open a folder"
+        >
+          <Switch
+            checked={singleClickFolders === "enabled"}
+            onChange={singleClickFoldersChange}
+            aria-label="Open folders with one click"
+          />
+        </SettingsRow>
+      </SettingsGroup>
+
+      <SettingsGroup title="Sorting">
+        <SettingsRow
+          label="Sort files by"
+          description="Choose the primary ordering for files"
+        >
+          <SegmentedControl
+            label="Sort files by"
             value={sortBy}
             onChange={sortByChange}
-            className="drive-settings-select"
-          >
-            <option value="date">Date</option>
-            <option value="name">Name</option>
-          </select>
-        </div>
-        <div className="drive-settings-row">
-          <label className="drive-settings-row__copy" htmlFor="file-order">
-            <h3>Sort direction</h3>
-            <p>Set the default ascending or descending order</p>
-          </label>
-          <select
-            id="file-order"
+            options={[
+              { value: "date", label: "Date" },
+              { value: "name", label: "Name" },
+            ]}
+          />
+        </SettingsRow>
+        <SettingsRow
+          label="Sort direction"
+          description="Set the default ascending or descending order"
+        >
+          <SegmentedControl
+            label="Sort direction"
             value={orderBy}
             onChange={orderByChange}
-            className="drive-settings-select"
-          >
-            <option value="descending">Descending</option>
-            <option value="ascending">Ascending</option>
-          </select>
-        </div>
-        <div className="drive-settings-row">
-          <label className="drive-settings-row__copy" htmlFor="folder-open">
-            <h3>Open folders with one click</h3>
-            <p>Otherwise, double-click to open a folder</p>
-          </label>
-          <select
-            id="folder-open"
-            value={singleClickFolders}
-            onChange={singleClickFoldersChange}
-            className="drive-settings-select"
-          >
-            <option value="disabled">Disabled</option>
-            <option value="enabled">Enabled</option>
-          </select>
-        </div>
-        <div className="drive-settings-row">
-          <label className="drive-settings-row__copy" htmlFor="thumbnails">
-            <h3>File thumbnails</h3>
-            <p>Show image and video previews when available</p>
-          </label>
-          <select
-            id="thumbnails"
-            value={loadThumbnails}
-            onChange={loadThumbnailsChange}
-            className="drive-settings-select"
-          >
-            <option value="enabled">Enabled</option>
-            <option value="disabled">Disabled</option>
-          </select>
-        </div>
-      </div>
-    </section>
+            options={[
+              { value: "descending", label: "Descending", icon: "arrow-downward" },
+              { value: "ascending", label: "Ascending", icon: "arrow-upward" },
+            ]}
+          />
+        </SettingsRow>
+      </SettingsGroup>
+    </div>
   );
 };
 

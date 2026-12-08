@@ -1,200 +1,527 @@
 // =============================================================================
-// Share, move and file-info dialogs, SweetAlert2 theme, uploader panel,
-// toast content tweaks
+// Share, move and file-info dialogs, uploader panel, SweetAlert2 fallback theme
 // Owner: dialogs agent
-// Only the owning agent edits this file. Use tokens from src/styles/theme.css
-// and mixins from src/styles/_mixins.scss. The base snackbar look for
-// react-toastify lives in src/styles/_ui.scss (foundation); override toast
-// content details here if needed.
+// Confirm / prompt dialogs (src/popups) are rendered by components/DialogHost
+// with the shared Dialog primitive and need no rules of their own.
 // =============================================================================
 @use "../mixins" as *;
 
-// ---- SweetAlert2 (moved from styles/components/_Swal.scss) ------------------
-.swal2-popup {
-  font-size: 10px !important;
+// Menus opened from inside a dialog or overlay must sit above it.
+.dialog-menu {
+  z-index: calc(var(--z-dialog) + 10);
+}
 
-  @media (max-width: 480px) {
-    font-size: 13px !important;
+// ---- Share dialog -------------------------------------------------------------
+.share-dialog {
+  .ui-dialog__title {
+    @include truncate;
+    font: var(--type-headline-small);
+  }
+
+  .ui-dialog__body {
+    overflow-x: hidden;
+  }
+
+  .ui-dialog__actions {
+    align-items: center;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    margin-top: 16px;
   }
 }
 
-.swal2-confirm {
-  background-color: #3c85ee !important;
+.share-dialog__copy {
+  margin-right: auto;
 }
 
-.swal2-cancel {
-  background-color: red !important;
+.share-dialog__section {
+  margin-top: 8px;
 }
 
-.drive-folder-dialog-backdrop.swal2-container {
-  padding: 24px;
-  background: rgba(0, 0, 0, 0.5);
+.share-dialog__heading {
+  margin: 16px 0 8px;
+  color: var(--color-on-surface);
+  font: var(--type-title-medium);
 }
 
-.swal2-popup.drive-folder-dialog {
-  width: min(408px, calc(100vw - 32px));
-  padding: 24px 24px 20px;
-  border: 0;
-  border-radius: 18px;
-  background: #131314;
-  color: #e8eaed;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.46);
-  font-family: inherit;
-  font-size: 16px !important;
+.share-dialog__row {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  gap: 16px;
+
+  &--top {
+    align-items: flex-start;
+  }
 }
 
-.swal2-popup.drive-folder-dialog .drive-folder-dialog__title {
-  margin: 0 0 20px;
-  padding: 0;
-  color: #e8eaed;
-  font-size: 24px;
-  font-weight: 400;
-  line-height: 32px;
-  text-align: left;
+.share-dialog__row-text {
+  min-width: 0;
+  flex: 1;
 }
 
-.swal2-popup.drive-folder-dialog .drive-folder-dialog__input {
-  width: 100%;
-  height: 56px;
-  margin: 0;
-  padding: 0 14px;
-  border: 1px solid #8e918f;
-  border-radius: 4px;
-  background: transparent;
-  box-shadow: none;
-  color: #e8eaed;
-  font: inherit;
-  font-size: 18px;
+.share-dialog__row-title {
+  @include truncate;
+  color: var(--color-on-surface);
+  font: var(--type-body-large);
 }
 
-.swal2-popup.drive-folder-dialog .drive-folder-dialog__input:focus {
-  border-color: #9aa0a6;
-  box-shadow: none;
-  outline: none;
+.share-dialog__row-sub {
+  color: var(--color-on-surface-variant);
+  font: var(--type-body-medium);
 }
 
-.swal2-popup.drive-folder-dialog .drive-folder-dialog__input::selection {
-  background: #7d7f83;
-  color: #e8eaed;
+.share-dialog__role {
+  color: var(--color-on-surface-variant);
+  font: var(--type-body-medium);
 }
 
-.swal2-popup.drive-folder-dialog .drive-folder-dialog__actions {
-  width: 100%;
-  margin: 24px 0 0;
-  padding: 0;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.swal2-popup.drive-folder-dialog .drive-folder-dialog__button {
-  min-width: 72px;
+.share-dialog__access-icon {
+  display: inline-flex;
+  width: 40px;
   height: 40px;
-  margin: 0;
-  padding: 0 16px;
-  border: 0;
-  border-radius: 20px;
-  background: transparent !important;
-  color: #a8c7fa;
-  font: inherit;
-  font-size: 14px;
-  font-weight: 500;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--shape-full);
+  background: var(--color-surface-container-high);
+  color: var(--color-on-surface-variant);
+  transition: background var(--motion-duration-short3) var(--ease-standard);
+
+  &--public,
+  &--one {
+    background: var(--color-success-container);
+    color: var(--color-success);
+  }
 }
 
-.swal2-popup.drive-folder-dialog .drive-folder-dialog__button:hover {
-  background: rgba(168, 199, 250, 0.1) !important;
+.share-dialog__select {
+  @include reset-button;
+  @include state-layer;
+  @include focus-ring;
+  display: inline-flex;
+  height: 40px;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 -4px -8px;
+  padding: 0 4px 0 8px;
+  border-radius: var(--shape-xs);
+  color: var(--color-on-surface);
+  cursor: pointer;
+  font: var(--type-title-small);
+
+  &[disabled] {
+    cursor: default;
+    opacity: 0.7;
+  }
 }
 
-.swal2-popup.drive-folder-dialog .drive-folder-dialog__button:focus-visible {
-  outline: 2px solid #a8c7fa;
-  outline-offset: 2px;
+.share-dialog__spinner {
+  width: 18px;
+  height: 18px;
+  margin: 0 3px;
+  border: 2px solid var(--color-outline-variant);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  animation: dialogs-spin 0.8s linear infinite;
 }
 
-.swal2-popup.drive-folder-dialog .drive-folder-dialog__validation {
-  margin: 12px 0 0;
-  border-radius: 6px;
-  background: rgba(242, 139, 130, 0.12);
-  color: #f28b82;
-  font-size: 13px;
-  justify-content: flex-start;
+@keyframes dialogs-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
+// ---- Move dialog --------------------------------------------------------------
+.mover-dialog {
+  .ui-dialog__body {
+    display: flex;
+    flex-direction: column;
+  }
 
-// ---- Uploader progress bars (moved from styles/components/_Spinner.scss) ----
-/* Style the background of the progress bar */
-.custom-progress::-webkit-progress-bar {
-  background-color: #e0dcf3; /* Light gray for the background */
-  border-radius: 3px;
-  height: 5px;
+  .ui-dialog__actions {
+    align-items: center;
+    flex-wrap: nowrap;
+  }
 }
 
-/* Style the filled portion of the progress bar */
-.custom-progress::-webkit-progress-value {
-  background-color: #3c85ee; /* Blue for progress */
-  border-radius: 3px;
+.mover-dialog__destination {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  margin-right: auto;
+  color: var(--color-on-surface-variant);
+  font: var(--type-body-medium);
+
+  span {
+    @include truncate;
+  }
 }
 
-/* For Firefox */
-.custom-progress::-moz-progress-bar {
-  background-color: #3c85ee; /* Blue for progress */
-  border-radius: 3px;
+.mover-dialog__current {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  color: var(--color-on-surface-variant);
+  font: var(--type-body-medium);
+
+  strong {
+    @include truncate;
+    color: var(--color-on-surface);
+    font-weight: 500;
+  }
 }
 
-/* Adjust the overall progress bar appearance */
-.custom-progress {
-  width: 100%;
-  height: 5px;
-  appearance: none; /* Remove default styling */
-  border: none;
+.mover-dialog__search {
+  margin-bottom: 8px;
 }
 
-.custom-progress-failed {
-  width: 100%;
-  height: 5px;
-  appearance: none;
-  border-radius: 3px;
-  border: none;
-  background-color: red;
-  margin-top: 15px;
+.mover-dialog__nav {
+  display: flex;
+  height: 48px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 0 8px;
+  border-bottom: 1px solid var(--color-divider);
+  color: var(--color-on-surface);
+  font: var(--type-title-small);
 }
 
-.custom-progress-success {
-  width: 100%;
-  height: 5px;
-  appearance: none;
-  border-radius: 3px;
-  border: none;
-  margin-top: 15px;
-  background-color: var(--color-success);
+.mover-dialog__nav-icon {
+  margin: 0 4px;
+  color: var(--color-on-surface-variant);
 }
 
-.custom-progress.indeterminate {
-  position: relative;
-  overflow: hidden;
+.mover-dialog__nav-title {
+  @include truncate;
+  flex: 1;
 }
 
-/* Animation for indeterminate progress */
-.custom-progress.indeterminate::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 50%;
+.mover-dialog__list {
+  height: 264px;
+  overflow-y: auto;
+  @include thin-scrollbar;
+}
+
+.mover-dialog__empty {
+  display: flex;
   height: 100%;
-  background: linear-gradient(90deg, transparent, #3c85ee, transparent);
-  animation: loading 1.5s infinite;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-on-surface-variant);
+  font: var(--type-body-medium);
 }
 
-@keyframes loading {
-  0% {
-    left: -50%;
-    width: 50%;
+.mover-dialog__item {
+  @include state-layer;
+  @include focus-ring(-2px);
+  display: flex;
+  height: 48px;
+  align-items: center;
+  gap: 16px;
+  padding: 0 4px 0 8px;
+  color: var(--color-on-surface);
+  cursor: pointer;
+  font: var(--type-body-medium);
+  user-select: none;
+
+  &--selected {
+    background: var(--color-selected);
+    color: var(--color-on-selected);
   }
-  50% {
-    left: 25%;
-    width: 50%;
+}
+
+.mover-dialog__item-name {
+  @include truncate;
+  flex: 1;
+}
+
+.mover-dialog__item-open {
+  flex: none;
+}
+
+// ---- No-preview overlay (file information) -------------------------------------
+.file-preview {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-dialog);
+  display: flex;
+  flex-direction: column;
+  background: rgba(0, 0, 0, 0.85);
+  color: #fff;
+  animation: dialogs-fade-in var(--motion-duration-medium1) linear;
+}
+
+@keyframes dialogs-fade-in {
+  from {
+    opacity: 0;
   }
-  100% {
-    left: 100%;
-    width: 50%;
+}
+
+.file-preview__bar {
+  display: flex;
+  height: 64px;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+  padding: 0 12px;
+  background: linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0));
+}
+
+.file-preview__name {
+  @include truncate;
+  flex: 1;
+  margin: 0;
+  color: #fff;
+  font: var(--type-title-medium);
+}
+
+.file-preview__actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.file-preview .file-preview__icon-button {
+  color: #fff;
+
+  &::before {
+    background: #fff;
   }
+}
+
+.file-preview__bar .ui-icon.file-preview__type {
+  flex: none;
+}
+
+.file-preview__stage {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 16px 64px;
+}
+
+.file-preview__card {
+  display: flex;
+  width: 100%;
+  max-width: 480px;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 40px 24px 32px;
+  border-radius: var(--shape-lg);
+  background: var(--color-dialog);
+  box-shadow: var(--shadow-elevation-3);
+  color: var(--color-on-surface);
+  text-align: center;
+
+  .ui-button {
+    margin-top: 16px;
+  }
+}
+
+.file-preview__title {
+  margin: 16px 0 0;
+  color: var(--color-on-surface);
+  font: var(--type-title-large);
+}
+
+.file-preview__meta {
+  margin: 0;
+  color: var(--color-on-surface-variant);
+  font: var(--type-body-medium);
+}
+
+// ---- Upload panel -------------------------------------------------------------
+.uploader {
+  position: fixed;
+  right: 24px;
+  bottom: 0;
+  z-index: 50;
+  display: flex;
+  width: 360px;
+  max-height: min(420px, 70dvh);
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 8px 8px 0 0;
+  background: var(--color-dialog);
+  box-shadow: var(--shadow-elevation-3);
+  color: var(--color-on-surface);
+  animation: uploader-in var(--motion-duration-medium2)
+    var(--ease-emphasized-decelerate);
+
+  @include mobile {
+    // Clear the floating New button (16px margin + 56px + 16px gap).
+    right: 8px;
+    bottom: 88px;
+    left: 8px;
+    width: auto;
+    border-radius: 8px;
+  }
+}
+
+@keyframes uploader-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+.uploader__header {
+  display: flex;
+  height: 56px;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 0 24px;
+  background: var(--color-surface-container-high);
+}
+
+.uploader__title {
+  @include truncate;
+  margin: 0;
+  color: var(--color-on-surface);
+  font: var(--type-title-medium);
+}
+
+.uploader__header-actions {
+  display: flex;
+  flex: none;
+  gap: 0;
+}
+
+.uploader__sub {
+  display: flex;
+  height: 48px;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--color-divider);
+  color: var(--color-on-surface-variant);
+  font: var(--type-body-medium);
+}
+
+.uploader__cancel {
+  @include reset-button;
+  @include focus-ring;
+  padding: 4px 8px;
+  margin-right: -8px;
+  border-radius: var(--shape-xs);
+  color: var(--color-link);
+  cursor: pointer;
+  font: var(--type-label-large);
+
+  &:hover {
+    background: color-mix(in srgb, var(--color-link) 8%, transparent);
+  }
+}
+
+.uploader__list {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  @include thin-scrollbar;
+}
+
+.upload-item {
+  display: flex;
+  height: 48px;
+  align-items: center;
+  gap: 16px;
+  padding: 0 16px 0 24px;
+  font: var(--type-body-medium);
+
+  &:hover {
+    background: color-mix(in srgb, var(--color-on-surface) 6%, transparent);
+  }
+}
+
+.upload-item__name {
+  @include truncate;
+  flex: 1;
+  color: var(--color-on-surface);
+}
+
+.upload-item__status {
+  position: relative;
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  margin-right: -4px;
+}
+
+.upload-item__done {
+  color: var(--color-success);
+}
+
+.upload-item__failed {
+  color: var(--color-error);
+}
+
+.upload-item__progress {
+  display: inline-flex;
+  color: var(--color-primary);
+}
+
+.upload-item .upload-item__cancel {
+  position: absolute;
+  inset: 0;
+  display: none;
+  background: var(--color-dialog);
+}
+
+.upload-item--active:hover,
+.upload-item--active:focus-within {
+  .upload-item__progress {
+    display: none;
+  }
+
+  .upload-item__cancel {
+    display: inline-flex;
+  }
+}
+
+// ---- SweetAlert2 fallback ------------------------------------------------------
+// The app's own confirm / prompt dialogs no longer use SweetAlert2; a few
+// screens outside this area still call it, so keep it on theme.
+.swal2-popup {
+  border-radius: var(--shape-xl);
+  background: var(--color-dialog);
+  box-shadow: var(--shadow-elevation-3);
+  color: var(--color-on-surface);
+  font-family: inherit;
+}
+
+.swal2-title,
+.swal2-html-container {
+  color: var(--color-on-surface);
+}
+
+.swal2-styled.swal2-confirm,
+.swal2-styled.swal2-cancel {
+  height: 40px;
+  padding: 0 24px;
+  border-radius: var(--shape-full);
+  font: var(--type-label-large);
+  box-shadow: none !important;
+}
+
+.swal2-styled.swal2-confirm {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.swal2-styled.swal2-cancel {
+  background: transparent;
+  color: var(--color-primary);
 }

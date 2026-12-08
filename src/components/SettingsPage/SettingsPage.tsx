@@ -1,22 +1,34 @@
 import { useCallback, useEffect, useState } from "react";
-import ChevronOutline from "../../icons/ChevronOutline";
-import Header from "../Header/Header";
+import { Link, useNavigate } from "react-router";
 import classNames from "classnames";
-import { useNavigate } from "react-router";
 import SettingsAccountSection from "./SettingsAccountSection";
-import { getUserDetailedAPI, logoutAPI } from "../../api/userAPI";
-import Spinner from "../Spinner/Spinner";
-import Swal from "sweetalert2";
 import SettingsGeneralSection from "./SettingsGeneralSection";
-import { useClickOutOfBounds } from "../../hooks/utils";
-import MenuIcon from "../../icons/MenuIcon";
-import { SnackbarContainer } from "../ui/Snackbar";
+import SettingsAppearanceSection from "./SettingsAppearanceSection";
+import { getUserDetailedAPI, logoutAPI } from "../../api/userAPI";
+import {
+  Button,
+  Dialog,
+  Icon,
+  IconButton,
+  Logo,
+  SnackbarContainer,
+  Skeleton,
+} from "../ui";
+import type { IconName } from "../ui";
 import { toast } from "react-toastify";
+
+type SettingsTab = "general" | "appearance" | "account";
+
+const TABS: { id: SettingsTab; label: string; icon: IconName }[] = [
+  { id: "general", label: "General", icon: "settings" },
+  { id: "appearance", label: "Appearance", icon: "dark-mode" },
+  { id: "account", label: "Account", icon: "account" },
+];
 
 const SettingsPage = () => {
   const [user, setUser] = useState(null);
-  const [tab, setTab] = useState("account");
-  const [showSidebarMobile, setShowSidebarMobile] = useState(false);
+  const [tab, setTab] = useState<SettingsTab>("general");
+  const [loadError, setLoadError] = useState(false);
   const navigate = useNavigate();
 
   const getUser = useCallback(async () => {
@@ -25,124 +37,105 @@ const SettingsPage = () => {
       setUser(userResponse);
     } catch (e) {
       console.log("Loading user details error", e);
-      const result = await Swal.fire({
-        title: "Error loading user account",
-        text: "There was an error loading your account, would you like to logout?",
-        icon: "warning",
-        showCancelButton: true,
-        confirmButtonColor: "#3085d6",
-        cancelButtonColor: "#d33",
-        confirmButtonText: "Yes, logout",
-      });
-      if (result.value) {
-        await toast.promise(logoutAPI(), {
-          pending: "Logging out...",
-          success: "Logged out",
-          error: "Error Logging Out",
-        });
-
-        window.localStorage.removeItem("hasPreviouslyLoggedIn");
-
-        navigate("/");
-      } else {
-        navigate("/home");
-      }
+      setLoadError(true);
     }
-  }, [navigate]);
+  }, []);
 
   useEffect(() => {
     getUser();
   }, [getUser]);
 
-  const { wrapperRef } = useClickOutOfBounds(() => setShowSidebarMobile(false));
+  const logoutAfterError = async () => {
+    setLoadError(false);
+    try {
+      await toast.promise(logoutAPI(), {
+        pending: "Logging out...",
+        success: "Logged out",
+        error: "Error Logging Out",
+      });
 
-  const changeTab = (tab: string) => {
-    setTab(tab);
-    setShowSidebarMobile(false);
+      window.localStorage.removeItem("hasPreviouslyLoggedIn");
+
+      navigate("/");
+    } catch (e) {
+      console.log("Error logging out", e);
+    }
+  };
+
+  const closeAfterError = () => {
+    setLoadError(false);
+    navigate("/home");
   };
 
   return (
-    <div className="drive-app drive-settings-page">
-      <div className="hidden sm:block">
-        <Header />
-      </div>
-      <div className="drive-settings-layout">
-        <aside
-          ref={wrapperRef}
-          className={classNames(
-            "drive-settings-sidebar",
-            {
-              "drive-settings-sidebar--closed": !showSidebarMobile,
-              "drive-settings-sidebar--open": showSidebarMobile,
-            }
-          )}
-        >
-          <button
-            type="button"
+    <div className="settings-page">
+      <header className="settings-header">
+        <Link to="/home" className="settings-header__brand" aria-label="myDrive home">
+          <Logo size={32} />
+        </Link>
+        <div className="settings-header__title">
+          <IconButton
+            icon="arrow-back"
+            label="Back to files"
             onClick={() => navigate("/home")}
-            className="drive-settings-back"
-          >
-            <ChevronOutline className="rotate-90" />
-            <span>Back to files</span>
-          </button>
+          />
+          <h1>Settings</h1>
+        </div>
+      </header>
 
-          <div className="drive-settings-sidebar__heading">
-            <h1>Settings</h1>
-            <p>Manage your myDrive experience</p>
-          </div>
-
-          <nav className="drive-settings-nav" aria-label="Settings sections">
+      <div className="settings-layout">
+        <nav className="settings-nav" aria-label="Settings sections" role="tablist" aria-orientation="vertical">
+          {TABS.map((item) => (
             <button
+              key={item.id}
+              id={`settings-tab-${item.id}`}
               type="button"
-              className={classNames(
-                "drive-settings-nav__item",
-                tab === "account" && "drive-settings-nav__item--active"
-              )}
-              onClick={() => changeTab("account")}
+              role="tab"
+              aria-selected={tab === item.id}
+              className={classNames("settings-nav__item", {
+                "settings-nav__item--active": tab === item.id,
+              })}
+              onClick={() => setTab(item.id)}
             >
-              Account
+              <Icon name={item.icon} size={20} filled={tab === item.id} />
+              <span>{item.label}</span>
             </button>
-            <button
-              type="button"
-              className={classNames(
-                "drive-settings-nav__item",
-                tab === "general" && "drive-settings-nav__item--active"
-              )}
-              onClick={() => changeTab("general")}
-            >
-              General
-            </button>
-          </nav>
-        </aside>
+          ))}
+        </nav>
 
-        <main className="drive-settings-main">
-          <div className="drive-settings-mobile-bar sm:hidden">
-            <button
-              type="button"
-              className="drive-icon-button"
-              aria-label="Open settings navigation"
-              onClick={() => setShowSidebarMobile(!showSidebarMobile)}
-            >
-              <MenuIcon className="w-6 h-6" />
-            </button>
-            <span>Settings</span>
-          </div>
-
-          {user && (
-            <div className="drive-settings-panel">
-              {tab === "account" && (
-                <SettingsAccountSection user={user} getUser={getUser} />
-              )}
-              {tab === "general" && <SettingsGeneralSection />}
-            </div>
-          )}
-          {!user && (
-            <div className="drive-settings-loading">
-              <Spinner />
-            </div>
-          )}
+        <main className="settings-panel">
+          {tab === "general" && <SettingsGeneralSection />}
+          {tab === "appearance" && <SettingsAppearanceSection />}
+          {tab === "account" &&
+            (user ? (
+              <SettingsAccountSection user={user} getUser={getUser} />
+            ) : (
+              <div className="settings-section" aria-busy="true">
+                <Skeleton width={160} height={32} />
+                <Skeleton variant="rounded" height={64} />
+                <Skeleton variant="rounded" height={64} />
+                <Skeleton variant="rounded" height={64} />
+              </div>
+            ))}
         </main>
       </div>
+
+      <Dialog
+        open={loadError}
+        onClose={closeAfterError}
+        title="Error loading user account"
+        description="There was an error loading your account, would you like to logout?"
+        actions={
+          <>
+            <Button variant="text" onClick={closeAfterError}>
+              Cancel
+            </Button>
+            <Button variant="text" onClick={logoutAfterError}>
+              Yes, logout
+            </Button>
+          </>
+        }
+      />
       <SnackbarContainer />
     </div>
   );

@@ -1,8 +1,5 @@
-import { memo, useEffect, useMemo, useState } from "react";
-import CloseIcon from "../../icons/CloseIcon";
+import { memo, useEffect, useRef, useState } from "react";
 import { useAppDispatch, useAppSelector } from "../../hooks/store";
-import { getFileColor, getFileExtension } from "../../utils/files";
-import bytes from "bytes";
 import {
   makeOneTimePublicAPI,
   makePublicAPI,
@@ -15,9 +12,17 @@ import {
   setShareModal,
 } from "../../reducers/selected";
 import { toast } from "react-toastify";
-import LockIcon from "../../icons/LockIcon";
-import OneIcon from "../../icons/OneIcon";
-import PublicIcon from "../../icons/PublicIcon";
+import {
+  Avatar,
+  Button,
+  Dialog,
+  Icon,
+  Menu,
+  MenuItem,
+  Tooltip,
+  showSnackbar,
+  useMenu,
+} from "../ui";
 
 const SharePopup = memo(() => {
   const file = useAppSelector((state) => state.selected.shareModal.file)!;
@@ -29,11 +34,9 @@ const SharePopup = memo(() => {
   const dispatch = useAppDispatch();
   const { refetch: refetchFiles } = useFiles(false);
   const { refetch: refetchQuickFiles } = useQuickFiles(false);
-  const [animate, setAnimate] = useState(false);
-
-  const imageColor = getFileColor(file.filename);
-
-  const fileExtension = getFileExtension(file.filename, 3);
+  const user = useAppSelector((state) => state.user.user);
+  const accessMenu = useMenu();
+  const doneRef = useRef<HTMLButtonElement>(null);
 
   const makePublic = async () => {
     try {
@@ -121,39 +124,14 @@ const SharePopup = memo(() => {
   };
 
   const copyLink = () => {
-    if (shareType === "private") return;
+    if (shareType === "private" || !shareLink) return;
     navigator.clipboard.writeText(shareLink);
-    toast.success("Link Copied");
+    showSnackbar("Link copied");
   };
 
   const closeShareModal = () => {
-    setAnimate(false);
-    setTimeout(() => dispatch(resetShareModal()), 200);
+    dispatch(resetShareModal());
   };
-
-  const outterWrapperClick = (e: any) => {
-    if (e.target.id !== "outer-wrapper") return;
-    closeShareModal();
-  };
-
-  const permissionText = (() => {
-    if (shareType === "one") {
-      return `This file will be available for download one time, 
-      after it is downloaded once the file will then automatically be marked as private.`;
-    } else if (shareType === "public") {
-      return "Anyone with the link can view and download this file";
-    } else {
-      return "Only you can view and download this file";
-    }
-  })();
-
-  const linkPreviewText = (() => {
-    if (shareType === "private") {
-      return "Document is private";
-    } else {
-      return shareLink;
-    }
-  })();
 
   useEffect(() => {
     if (!file.metadata.link) return;
@@ -162,97 +140,156 @@ const SharePopup = memo(() => {
     setShareType(file.metadata.linkType ? file.metadata.linkType : "private");
   }, [file._id, file.metadata.link, file.metadata.linkType]);
 
-  useEffect(() => {
-    setAnimate(true);
-  }, []);
-
-  const handleSelectChange = async (value: string) => {
-    if (value === "private") {
-      await removeLink();
-    } else if (value === "one") {
-      await makeOneTimePublic();
-    } else if (value === "public") {
-      await makePublic();
-    }
-  };
-
-  const selectOnChange = (e: any) => {
-    const value = e.target.value;
+  const changeAccess = async (value: "private" | "public" | "one") => {
+    if (value === shareType || updating) return;
     setShareType(value);
-    handleSelectChange(value);
+    if (value === "private") await removeLink();
+    else if (value === "one") await makeOneTimePublic();
+    else await makePublic();
   };
+
+  const access = {
+    private: {
+      label: "Restricted",
+      description: "Only you can open and download this file.",
+    },
+    public: {
+      label: "Anyone with the link",
+      description: "Anyone on the internet with the link can view and download.",
+    },
+    one: {
+      label: "One-time link",
+      description:
+        "Anyone with the link can download once. After that the link stops working and the file is restricted again.",
+    },
+  }[shareType];
+
+  const accessIcon = (type: "private" | "public" | "one") =>
+    type === "private" ? (
+      <Icon name="lock" size={20} />
+    ) : type === "public" ? (
+      <Icon name="public" size={20} />
+    ) : (
+      <OneTimeIcon />
+    );
+
+  const copyButton = (
+    <Button
+      variant="outlined"
+      icon="link"
+      onClick={copyLink}
+      disabled={shareType === "private" || updating}
+    >
+      Copy link
+    </Button>
+  );
 
   return (
-    <div
-      className="w-screen dynamic-height bg-black/80 absolute top-0 left-0 right-0 bottom-0 z-50 flex justify-center items-center flex-col"
-      id="outer-wrapper"
-      onClick={outterWrapperClick}
-    >
-      <div
-        className="absolute top-[20px] flex justify-between w-full"
-        id="actions-wrapper"
-      >
-        <div className="ml-4 flex items-center">
-          <span className="inline-flex items-center mr-[15px] max-w-[27px] min-w-[27px] min-h-[27px] max-h-[27px]">
-            <div
-              className="h-[27px] w-[27px] bg-red-500 rounded-[3px] flex flex-row justify-center items-center"
-              style={{ background: imageColor }}
-            >
-              <span className="font-semibold text-[9.5px] text-white">
-                {fileExtension}
-              </span>
-            </div>
+    <Dialog
+      open
+      size="md"
+      className="share-dialog"
+      initialFocusRef={doneRef}
+      onClose={closeShareModal}
+      title={`Share \u201c${file.filename}\u201d`}
+      actions={
+        <>
+          <span className="share-dialog__copy">
+            {shareType === "private" ? (
+              <Tooltip label="Turn on link sharing under General access to copy a link">
+                <span>{copyButton}</span>
+              </Tooltip>
+            ) : (
+              copyButton
+            )}
           </span>
-          <p className="text-md text-white text-ellipsis overflow-hidden max-w-[200px] md:max-w-[600px] whitespace-nowrap">
-            {file.filename}
-          </p>
+          <Button variant="filled" ref={doneRef} onClick={closeShareModal}>
+            Done
+          </Button>
+        </>
+      }
+    >
+      <section className="share-dialog__section">
+        <h3 className="share-dialog__heading">People with access</h3>
+        <div className="share-dialog__row">
+          <Avatar email={user?.email} name={user?.name} size={40} />
+          <div className="share-dialog__row-text">
+            <div className="share-dialog__row-title">
+              {user?.name || user?.email}
+            </div>
+            {user?.name && (
+              <div className="share-dialog__row-sub">{user.email}</div>
+            )}
+          </div>
+          <span className="share-dialog__role">Owner</span>
         </div>
-        <div className="flex mr-4">
-          <div id="action-close-wrapper" onClick={closeShareModal}>
-            <CloseIcon className="text-white w-[25px] h-[25px] cursor-pointer" />
+      </section>
+      <section className="share-dialog__section">
+        <h3 className="share-dialog__heading">General access</h3>
+        <div className="share-dialog__row share-dialog__row--top">
+          <span
+            className={`share-dialog__access-icon share-dialog__access-icon--${shareType}`}
+          >
+            {accessIcon(shareType)}
+          </span>
+          <div className="share-dialog__row-text">
+            <button
+              type="button"
+              ref={accessMenu.anchorRef}
+              className="share-dialog__select"
+              onClick={accessMenu.toggle}
+              aria-haspopup="menu"
+              aria-expanded={accessMenu.open}
+              disabled={updating}
+            >
+              <span>{access.label}</span>
+              {updating ? (
+                <span className="share-dialog__spinner" aria-label="Updating" />
+              ) : (
+                <Icon name="arrow-drop-down" size={24} />
+              )}
+            </button>
+            <div className="share-dialog__row-sub">{access.description}</div>
           </div>
         </div>
-      </div>
-      <div
-        className="w-[90%] sm:w-[500px] p-6 bg-white rounded-md animate-easy"
-        style={{ marginTop: !animate ? "calc(100vh + 340px" : 0 }}
-      >
-        <p>Share file</p>
-        <div className="bg-light-primary p-6 rounded-md mt-4 flex items-center space-x-2">
-          <input
-            className="rounded-md w-full text-xs h-10 p-2"
-            value={linkPreviewText}
-          />
-          <button
-            className="bg-primary text-white hover:bg-primary-hover text-xs w-20 p-1 py-3 rounded-md"
-            onClick={copyLink}
+        <Menu
+          {...accessMenu.props}
+          className="dialog-menu"
+          aria-label="General access"
+          minWidth={240}
+        >
+          <MenuItem
+            icon="lock"
+            checked={shareType === "private"}
+            onSelect={() => changeAccess("private")}
           >
-            Copy link
-          </button>
-        </div>
-        <p className="mt-6">Permission</p>
-        <div className="flex mt-6 items-center">
-          {shareType === "private" && <LockIcon className="w-5 h-5 mr-2" />}
-          {shareType === "one" && <OneIcon className="w-5 h-5 mr-2" />}
-          {shareType === "public" && <PublicIcon className="w-5 h-5 mr-2" />}
-          <select
-            className="text-sm"
-            value={shareType}
-            onChange={selectOnChange}
-            disabled={updating}
+            Restricted
+          </MenuItem>
+          <MenuItem
+            icon="public"
+            checked={shareType === "public"}
+            onSelect={() => changeAccess("public")}
           >
-            <option value="private">Private</option>
-            <option value="public">Public</option>
-            <option value="one">Temporary</option>
-          </select>
-          {updating && (
-            <div className="border-t border-primary rounded-full animate-spin h-4 w-4 ml-2"></div>
-          )}
-        </div>
-        <p className="text-xs mt-1.5 text-gray-500">{permissionText}</p>
-      </div>
-    </div>
+            Anyone with the link
+          </MenuItem>
+          <MenuItem
+            icon={<OneTimeIcon />}
+            checked={shareType === "one"}
+            onSelect={() => changeAccess("one")}
+          >
+            One-time link
+          </MenuItem>
+        </Menu>
+      </section>
+    </Dialog>
   );
 });
+
+// Material "timer" glyph; the shared Icon set has no one-time/timer icon.
+const OneTimeIcon = () => (
+  <svg viewBox="0 -960 960 960" width={20} height={20} fill="currentColor" aria-hidden="true">
+    <path d="M360-840v-80h240v80H360Zm80 440h80v-240h-80v240Zm40 320q-74 0-139.5-28.5T226-186q-49-49-77.5-114.5T120-440q0-74 28.5-139.5T226-694q49-49 114.5-77.5T480-800q62 0 119 20t107 58l56-56 56 56-56 56q38 50 58 107t20 119q0 74-28.5 139.5T734-186q-49 49-114.5 77.5T480-80Zm0-80q116 0 198-82t82-198q0-116-82-198t-198-82q-116 0-198 82t-82 198q0 116 82 198t198 82Zm0-280Z" />
+  </svg>
+);
 
 export default SharePopup;
