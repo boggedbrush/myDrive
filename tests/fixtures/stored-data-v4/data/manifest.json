@@ -1,0 +1,120 @@
+{
+  "description": "TEST DATA ONLY. Data written by myDrive's backend at the version below, used by tests/integration/stored-data-compat.test.js. Never regenerate to make a failing test pass; see generate.js.",
+  "generatedWith": {
+    "appVersion": "4.0.2",
+    "node": "v22.23.5",
+    "generatedAt": "2026-12-08T14:57:46.479Z"
+  },
+  "user": {
+    "email": "fixture.user@example.com",
+    "password": "fixture-password-1",
+    "uuid": "fixture-browser-id"
+  },
+  "session": {
+    "uuid": "fixture-browser-id",
+    "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJfaWQiOiI2YjE4MWFlYTFkNzU0YmY4ZDIwODI1M2EiLCJpdiI6eyJ0eXBlIjoiQnVmZmVyIiwiZGF0YSI6Wzc2LDIwNywxMjMsMTc3LDcwLDMxLDExLDI2LDI0MiwyNDMsMjAwLDkxLDIwMSwxODAsODAsNjFdfSwidGltZSI6MTc5Njc0MTg2NjQ2MCwiaWF0IjoxNzk2NzQxODY2LCJleHAiOjE3OTkzMzM5MjZ9.EeLtJQx871KidcgkBHqeQIsjfRKd6XVqE76Rt4eZJvs",
+    "issuedAtMs": 1796741866479
+  },
+  "folders": {
+    "documents": {
+      "id": "6b181aea1d754bf8d2082546",
+      "name": "Documents",
+      "parent": "/"
+    },
+    "year": {
+      "id": "6b181aea1d754bf8d208254b",
+      "name": "2024",
+      "parent": "6b181aea1d754bf8d2082546"
+    }
+  },
+  "files": {
+    "hello": {
+      "id": "6b181aea1d754bf8d2082550",
+      "filename": "hello.txt",
+      "parent": "/",
+      "size": 35,
+      "sha256": "fdd9b70dfcfb9e554aa19d310f1162799ac1bc38dd541317d283e5443cd6bd3a",
+      "plaintext": "plaintext/hello.txt"
+    },
+    "empty": {
+      "id": "6b181aea1d754bf8d2082556",
+      "filename": "empty.txt",
+      "parent": "/",
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "plaintext": "plaintext/empty.txt"
+    },
+    "block16": {
+      "id": "6b181aea1d754bf8d208255c",
+      "filename": "exactly-16-bytes.bin",
+      "parent": "/",
+      "size": 16,
+      "sha256": "9f9f5111f7b27a781f1f1ddde5ebc2dd2b796bfc7365c9c28b548e564176929f",
+      "plaintext": "plaintext/exactly-16-bytes.bin"
+    },
+    "clip": {
+      "id": "6b181aea1d754bf8d2082562",
+      "filename": "clip.mp4",
+      "parent": "/",
+      "size": 10000,
+      "sha256": "f4b152ae03f8b4528aeb30ea4ca2b4638b0ad71d8bad0d071d4d81a30e4eae50",
+      "plaintext": "plaintext/clip.mp4"
+    },
+    "picture": {
+      "id": "6b181aea1d754bf8d2082568",
+      "filename": "picture.png",
+      "parent": "/",
+      "size": 951,
+      "sha256": "95e5de7cbdfac72904750c6c125cda9585662f926e2a300813933beb798959c5",
+      "plaintext": "plaintext/picture.png"
+    },
+    "report": {
+      "id": "6b181aea1d754bf8d2082571",
+      "filename": "report.txt",
+      "parent": "6b181aea1d754bf8d208254b",
+      "size": 43,
+      "sha256": "feaa8ecf124007cde577947a2644bbc42fb7fb2947830b81090706ca9bc2318b",
+      "plaintext": "plaintext/report.txt"
+    },
+    "notes": {
+      "id": "6b181aea1d754bf8d2082578",
+      "filename": "notes.md",
+      "parent": "6b181aea1d754bf8d2082546",
+      "size": 23,
+      "sha256": "30ab4625efc850bc2897bc49a9565d80df3c2afbcf16473c6da51f7af455ef3f",
+      "plaintext": "plaintext/notes.md"
+    },
+    "shared": {
+      "id": "6b181aea1d754bf8d208257f",
+      "filename": "shared.txt",
+      "parent": "/",
+      "size": 40,
+      "sha256": "4da392e7d8bd1bb1b4bb449c59100737d88e2250a6917eccf624462da2cc83d8",
+      "plaintext": "plaintext/shared.txt"
+    },
+    "once": {
+      "id": "6b181aea1d754bf8d2082585",
+      "filename": "once.txt",
+      "parent": "/",
+      "size": 31,
+      "sha256": "5931ad649a40ce5463a312ec620ea826ece4e05774b5777c8fc102fdb0399df9",
+      "plaintext": "plaintext/once.txt"
+    }
+  },
+  "thumbnail": {
+    "fileKey": "picture",
+    "thumbnailID": "6b181aea1d754bf8d208256b",
+    "plaintext": "plaintext/picture.thumbnail.png",
+    "sha256": "1bb752cc62167ed793537f18ee549c84423d66f9fdff707345b322375f7425f5"
+  },
+  "publicLink": {
+    "fileKey": "shared",
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJfaWQiOiI2YjE4MWFlYTFkNzU0YmY4ZDIwODI1M2EiLCJpYXQiOjE3OTY3NDE4NjZ9.7QRjo8z845-iyWxUxcI7dmnzFZELk7Q9SwXW8eRliw8",
+    "linkType": "public"
+  },
+  "oneTimeLink": {
+    "fileKey": "once",
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJfaWQiOiI2YjE4MWFlYTFkNzU0YmY4ZDIwODI1M2EiLCJpYXQiOjE3OTY3NDE4NjZ9.7QRjo8z845-iyWxUxcI7dmnzFZELk7Q9SwXW8eRliw8",
+    "linkType": "one"
+  }
+}

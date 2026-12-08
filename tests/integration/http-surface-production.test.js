@@ -1,0 +1,96 @@
+/**
+ * Production-mode HTTP surface: the served SPA shell, static assets, the
+ * catch-all SPA fallback (registered only when NODE_ENV=production), and
+ * Secure cookies (SECURE_COOKIES=true). Requires the frontend build in
+ * dist-frontend (npm test builds it first if it is missing).
+ */
+const fs = require("fs");
+const path = require("path");
+const harness = require("../utils/harness");
+
+// Both are read once when the server module loads.
+process.env.NODE_ENV = "production";
+process.env.SECURE_COOKIES = "true";
+
+const DIST_FRONTEND = path.join(__dirname, "..", "..", "dist-frontend");
+const { request } = harness;
+let indexHtml;
+
+beforeAll(async () => {
+  const indexPath = path.join(DIST_FRONTEND, "index.html");
+  if (!fs.existsSync(indexPath)) {
+    throw new Error("dist-frontend/index.html is missing: run npm run build:frontend (npm test does this)");
+  }
+  indexHtml = fs.readFileSync(indexPath, "utf8");
+  await harness.startApp();
+});
+
+const SECURITY_HEADERS = {
+  "access-control-allow-origin": "*",
+  "x-dns-prefetch-control": "off",
+  "x-frame-options": "SAMEORIGIN",
+  "strict-transport-security": "max-age=15552000; includeSubDomains",
+  "x-download-options": "noopen",
+  "x-content-type-options": "nosniff",
+  "x-xss-protection": "1; mode=block",
+};
+
+describe("SPA shell", () => {
+  test("GET / serves index.html through the fallback, with helmet 3 headers and no CSP", async () => {
+    const res = await request().get("/");
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toBe("text/html; charset=UTF-8");
+    expect(res.headers).toMatchObject(SECURITY_HEADERS);
+    expect(res.headers["content-security-policy"]).toBeUndefined();
+    expect(res.headers["x-powered-by"]).toBeUndefined();
+    expect(res.headers["cache-control"]).toBe("public, max-age=0");
+    expect(res.text).toBe(indexHtml);
+  });
+
+  test("client-side routes fall back to index.html", async () => {
+    for (const p of ["/folder/5f7e5d8d1f962d5a0f5e8a9e", "/settings", "/public-download/abc/def", "/a/b/c.d"]) {
+      const res = await request().get(p);
+      expect({ p, status: res.status }).toEqual({ p, status: 200 });
+      expect(res.text).toBe(indexHtml);
+    }
+  });
+
+  test("index.html is also served directly as a static file", async () => {
+    const res = await request().get("/index.html");
+    expect(res.status).toBe(200);
+    expect(res.text).toBe(indexHtml);
+  });
+
+  test("built assets are served statically with their content type", async () => {
+    const asset = fs.readdirSync(path.join(DIST_FRONTEND, "assets")).find((f) => f.endsWith(".js"));
+    const res = await request().get(`/assets/${asset}`);
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toBe("application/javascript; charset=UTF-8");
+    expect(res.headers).toMatchObject(SECURITY_HEADERS);
+  });
+
+  test("current behaviour: unknown GET API paths also get index.html (200), other methods get 404", async () => {
+    const get = await request().get("/file-service/does-not-exist");
+    expect(get.status).toBe(200);
+    expect(get.text).toBe(indexHtml);
+    const post = await request().post("/file-service/does-not-exist");
+    expect(post.status).toBe(404);
+    expect(post.text).toContain("Cannot POST /file-service/does-not-exist");
+  });
+
+  test("API routes still win over the fallback", async () => {
+    const res = await request().get("/user-service/user");
+    expect(res.status).toBe(401);
+    expect(res.text).toBe("Error Authenticating");
+  });
+});
+
+describe("cookies with SECURE_COOKIES=true", () => {
+  test("login cookies are Secure, HttpOnly, SameSite=Strict", async () => {
+    const user = await harness.createUser();
+    const cookies = harness.parseSetCookies(user.res);
+    for (const name of ["access-token", "refresh-token"]) {
+      expect(cookies[name].attributes).toMatchObject({ secure: true, httponly: true, samesite: "Strict", path: "/" });
+    }
+  });
+});

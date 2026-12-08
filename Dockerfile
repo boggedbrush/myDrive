@@ -7,7 +7,7 @@ RUN apk add --no-cache python3 make g++ ffmpeg && \
 WORKDIR /usr/app-production
 COPY package*.json ./
 
-RUN npm install
+RUN npm ci
 
 COPY . .
 RUN npm run build

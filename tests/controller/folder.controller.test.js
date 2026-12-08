@@ -1,15 +1,11 @@
 const request = require("supertest");
-const app = require("../utils/express-app");
 const mongoose = require("mongoose");
-const { MongoMemoryServer } = require("mongodb-memory-server");
-const getEnvVariables = require("../../dist-backend/enviroment/get-env-variables");
-const getKey = require("../../dist-backend/key/get-key").default;
-getEnvVariables();
-const env = require("../../dist-backend/enviroment/env");
+const harness = require("../utils/harness");
 const { envFileFix } = require("../utils/db-setup");
 const { ObjectId } = require("mongodb");
 
-let mongoServer;
+let app;
+let env;
 let authToken;
 let authToken2;
 let folder;
@@ -19,10 +15,8 @@ let user2;
 
 describe("File Controller", () => {
   beforeAll(async () => {
+    ({ server: app, env } = await harness.startApp());
     envFileFix(env);
-    await getKey();
-    mongoServer = await MongoMemoryServer.create();
-    await mongoose.connect(mongoServer.getUri(), { useNewUrlParser: true });
     user = await request(app)
       .post("/user-service/create")
       .send({
@@ -73,11 +67,6 @@ describe("File Controller", () => {
 
     expect(folderResponse2.status).toBe(201);
     folder2 = folderResponse2.body;
-  });
-
-  afterAll(async () => {
-    await mongoose.disconnect();
-    await mongoServer.stop();
   });
 
   describe("Folder info: GET /folder-service/info/:id", () => {

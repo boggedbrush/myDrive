@@ -183,6 +183,17 @@ npm run dev
 
 Other useful scripts: `npm run typecheck`, `npm run lint`, `npm test` and `npm run generate:icons` (regenerates the icon set in `src/components/ui/Icon/paths.ts`).
 
+#### Testing
+
+```sh
+npm test               # compiles the backend (and the frontend if dist-frontend is missing), then runs the suite
+npm run test:coverage  # the same with a coverage report in coverage/
+npm run typecheck:backend
+npm run lint:backend   # ESLint for backend/, tests/ and serverUtils/
+```
+
+The tests run the real backend app over HTTP against an in-memory MongoDB, a temporary storage directory and, for the S3 path, an in-process S3-compatible server. They need no env file: each test file generates its own throwaway secrets. Tests marked `test.failing` document known bugs and start failing (as a reminder to drop the marker) once the bug is fixed. `tests/fixtures/stored-data-v4` holds data written by myDrive 4.0.2; the tests that load it prove that existing installations' data still opens, and the fixtures must never be regenerated to make a failing test pass.
+
 <span id="common-installation-issues"></span>
 
 #### Possible installation issues

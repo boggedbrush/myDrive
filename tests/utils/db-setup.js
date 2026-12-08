@@ -1,14 +1,3 @@
-const createTestData = (mongoose) => {
-  const file = new mongoose.model("fs.files");
-
-  file.create({
-    name: "test.txt",
-    type: "text/plain",
-    size: 10,
-    userId: "5f7e5d8d1f962d5a0f5e8a9e",
-  });
-};
-
 const envFileFix = (env) => {
   env.key = process.env.KEY;
   env.newKey = process.env.NEW_KEY;

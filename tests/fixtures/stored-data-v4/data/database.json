@@ -1,0 +1,468 @@
+{
+  "users": [
+    {
+      "_id": {
+        "$oid": "6b181aea1d754bf8d208253a"
+      },
+      "email": "fixture.user@example.com",
+      "password": "$2b$08$o11ig31s09mJsjnu35t73uQH7nUQjeXB4LLAuKBZ7U3BUQU8yN/12",
+      "tokens": [
+        {
+          "token": "08b91637c61ba20c0c841cede7a611879e13a0d250f6a7746bef91328ee1e845b52975228002381a2cfa201dd945fe3edd6379dfd2ce677b36ab8b702b06578e36ca79bdbc83995a281313dafaedc4b3de2e46b297fa5d09894008e1e20c61b66628711a7e913aa41f1e3cfe7a57f89a1b638f14a8ee2473393dd992cc346e7317ec3d34b69c9550f6f0e1436bce5cef6308f5b743df8fbc27a8daa65719dfae0d9ee2fe63f7500d2f6453d0d1b7404fc52911073fc6fca253904fedb990e8363d7c7d558df219c18cc39a8d65c3edd61ad464f930e18bdfd390529b06a9a15e627bfbb4c270ac6314a2ae47b0c4f7cad1ae82578158c6f9418cbd8b8246b406a73e38ece5d9abe51028e037750e3f4ff6cb91fcc709de75b6a02c693ca2a66055096d331e1a058ebfe3ccc01db83a5edd5184e7bd4d5e085a2e02fefd150f9c",
+          "uuid": "fixture-browser-id",
+          "time": {
+            "$numberLong": "1796741866460"
+          },
+          "_id": {
+            "$oid": "6b181aea1d754bf8d2082540"
+          }
+        }
+      ],
+      "tempTokens": [],
+      "createdAt": {
+        "$date": {
+          "$numberLong": "1796741866398"
+        }
+      },
+      "updatedAt": {
+        "$date": {
+          "$numberLong": "1796741866465"
+        }
+      },
+      "__v": {
+        "$numberInt": "0"
+      },
+      "privateKey": "8a22b10f5999ea9b33e25127a262beee242c33aebee750c20279c9bf7aebc07e8776aa10dcd721a5cde0ee354c9004c9a8902908ecbeaa8e91be2b312445b631",
+      "publicKey": "1df3f0492e2f042d107c9c7104bd9035"
+    }
+  ],
+  "fs.files": [
+    {
+      "_id": {
+        "$oid": "6b181aea1d754bf8d2082550"
+      },
+      "length": {
+        "$numberInt": "48"
+      },
+      "uploadDate": {
+        "$date": {
+          "$numberLong": "1796741866534"
+        }
+      },
+      "filename": "hello.txt",
+      "metadata": {
+        "owner": "6b181aea1d754bf8d208253a",
+        "parent": "/",
+        "parentList": "/",
+        "hasThumbnail": false,
+        "isVideo": false,
+        "thumbnailID": "",
+        "size": {
+          "$numberInt": "35"
+        },
+        "IV": {
+          "$binary": {
+            "base64": "Q5wY4xY2SvLNTyb0rrK29w==",
+            "subType": "00"
+          }
+        },
+        "filePath": "/tmp/mydrive-fixture-storage-E34SsE/4ad9b5e1-f887-4053-b13f-21172068c746",
+        "_id": {
+          "$oid": "6b181aea1d754bf8d2082551"
+        }
+      },
+      "__v": {
+        "$numberInt": "0"
+      }
+    },
+    {
+      "_id": {
+        "$oid": "6b181aea1d754bf8d2082556"
+      },
+      "length": {
+        "$numberInt": "16"
+      },
+      "uploadDate": {
+        "$date": {
+          "$numberLong": "1796741866554"
+        }
+      },
+      "filename": "empty.txt",
+      "metadata": {
+        "owner": "6b181aea1d754bf8d208253a",
+        "parent": "/",
+        "parentList": "/",
+        "hasThumbnail": false,
+        "isVideo": false,
+        "thumbnailID": "",
+        "size": {
+          "$numberInt": "0"
+        },
+        "IV": {
+          "$binary": {
+            "base64": "YubS7baWKowp5K3KjT4uIQ==",
+            "subType": "00"
+          }
+        },
+        "filePath": "/tmp/mydrive-fixture-storage-E34SsE/3cbd9b00-8085-4690-a7df-61bff1c3e563",
+        "_id": {
+          "$oid": "6b181aea1d754bf8d2082557"
+        }
+      },
+      "__v": {
+        "$numberInt": "0"
+      }
+    },
+    {
+      "_id": {
+        "$oid": "6b181aea1d754bf8d208255c"
+      },
+      "length": {
+        "$numberInt": "32"
+      },
+      "uploadDate": {
+        "$date": {
+          "$numberLong": "1796741866568"
+        }
+      },
+      "filename": "exactly-16-bytes.bin",
+      "metadata": {
+        "owner": "6b181aea1d754bf8d208253a",
+        "parent": "/",
+        "parentList": "/",
+        "hasThumbnail": false,
+        "isVideo": false,
+        "thumbnailID": "",
+        "size": {
+          "$numberInt": "16"
+        },
+        "IV": {
+          "$binary": {
+            "base64": "33QcZM3RfmCGNsDloUzQPQ==",
+            "subType": "00"
+          }
+        },
+        "filePath": "/tmp/mydrive-fixture-storage-E34SsE/3cfeef2e-3a55-402c-947f-df98a796288c",
+        "_id": {
+          "$oid": "6b181aea1d754bf8d208255d"
+        }
+      },
+      "__v": {
+        "$numberInt": "0"
+      }
+    },
+    {
+      "_id": {
+        "$oid": "6b181aea1d754bf8d2082562"
+      },
+      "length": {
+        "$numberInt": "10016"
+      },
+      "uploadDate": {
+        "$date": {
+          "$numberLong": "1796741866580"
+        }
+      },
+      "filename": "clip.mp4",
+      "metadata": {
+        "owner": "6b181aea1d754bf8d208253a",
+        "parent": "/",
+        "parentList": "/",
+        "hasThumbnail": false,
+        "isVideo": true,
+        "thumbnailID": "",
+        "size": {
+          "$numberInt": "10000"
+        },
+        "IV": {
+          "$binary": {
+            "base64": "AheCv+QuYP3oYl38yd2BfQ==",
+            "subType": "00"
+          }
+        },
+        "filePath": "/tmp/mydrive-fixture-storage-E34SsE/76920688-daa8-4fb2-a8bf-dae2e6596ea1",
+        "_id": {
+          "$oid": "6b181aea1d754bf8d2082563"
+        }
+      },
+      "__v": {
+        "$numberInt": "0"
+      }
+    },
+    {
+      "_id": {
+        "$oid": "6b181aea1d754bf8d2082568"
+      },
+      "length": {
+        "$numberInt": "960"
+      },
+      "uploadDate": {
+        "$date": {
+          "$numberLong": "1796741866594"
+        }
+      },
+      "filename": "picture.png",
+      "metadata": {
+        "owner": "6b181aea1d754bf8d208253a",
+        "parent": "/",
+        "parentList": "/",
+        "hasThumbnail": true,
+        "isVideo": false,
+        "thumbnailID": "6b181aea1d754bf8d208256b",
+        "size": {
+          "$numberInt": "951"
+        },
+        "IV": {
+          "$binary": {
+            "base64": "SICrGkhA2jmgE3aPOKLcgw==",
+            "subType": "00"
+          }
+        },
+        "filePath": "/tmp/mydrive-fixture-storage-E34SsE/19df058d-b99a-4323-9576-47d247160103",
+        "_id": {
+          "$oid": "6b181aea1d754bf8d2082569"
+        }
+      },
+      "__v": {
+        "$numberInt": "0"
+      }
+    },
+    {
+      "_id": {
+        "$oid": "6b181aea1d754bf8d2082571"
+      },
+      "length": {
+        "$numberInt": "48"
+      },
+      "uploadDate": {
+        "$date": {
+          "$numberLong": "1796741866625"
+        }
+      },
+      "filename": "report.txt",
+      "metadata": {
+        "owner": "6b181aea1d754bf8d208253a",
+        "parent": "6b181aea1d754bf8d208254b",
+        "parentList": "/,6b181aea1d754bf8d2082546,6b181aea1d754bf8d208254b",
+        "hasThumbnail": false,
+        "isVideo": false,
+        "thumbnailID": "",
+        "size": {
+          "$numberInt": "43"
+        },
+        "IV": {
+          "$binary": {
+            "base64": "wFgd0TXYfnQX05imZUsJOw==",
+            "subType": "00"
+          }
+        },
+        "filePath": "/tmp/mydrive-fixture-storage-E34SsE/af4343b9-1f5e-4192-937c-230bf9df6a6a",
+        "_id": {
+          "$oid": "6b181aea1d754bf8d2082572"
+        }
+      },
+      "__v": {
+        "$numberInt": "0"
+      }
+    },
+    {
+      "_id": {
+        "$oid": "6b181aea1d754bf8d2082578"
+      },
+      "length": {
+        "$numberInt": "32"
+      },
+      "uploadDate": {
+        "$date": {
+          "$numberLong": "1796741866645"
+        }
+      },
+      "filename": "notes.md",
+      "metadata": {
+        "owner": "6b181aea1d754bf8d208253a",
+        "parent": "6b181aea1d754bf8d2082546",
+        "parentList": "/,6b181aea1d754bf8d2082546",
+        "hasThumbnail": false,
+        "isVideo": false,
+        "thumbnailID": "",
+        "size": {
+          "$numberInt": "23"
+        },
+        "IV": {
+          "$binary": {
+            "base64": "VD7h7gsXrdB0k51jB9Mwbg==",
+            "subType": "00"
+          }
+        },
+        "filePath": "/tmp/mydrive-fixture-storage-E34SsE/d656ffdf-87d9-4a9e-87db-a93c1407acd7",
+        "_id": {
+          "$oid": "6b181aea1d754bf8d2082579"
+        }
+      },
+      "__v": {
+        "$numberInt": "0"
+      }
+    },
+    {
+      "_id": {
+        "$oid": "6b181aea1d754bf8d208257f"
+      },
+      "length": {
+        "$numberInt": "48"
+      },
+      "uploadDate": {
+        "$date": {
+          "$numberLong": "1796741866661"
+        }
+      },
+      "filename": "shared.txt",
+      "metadata": {
+        "owner": "6b181aea1d754bf8d208253a",
+        "parent": "/",
+        "parentList": "/",
+        "hasThumbnail": false,
+        "isVideo": false,
+        "thumbnailID": "",
+        "size": {
+          "$numberInt": "40"
+        },
+        "IV": {
+          "$binary": {
+            "base64": "1gPBVxUYuNQYg2c7YDS4nw==",
+            "subType": "00"
+          }
+        },
+        "filePath": "/tmp/mydrive-fixture-storage-E34SsE/2f77f2d0-ebd1-4844-aa5f-9f57de66b426",
+        "_id": {
+          "$oid": "6b181aea1d754bf8d2082580"
+        },
+        "link": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJfaWQiOiI2YjE4MWFlYTFkNzU0YmY4ZDIwODI1M2EiLCJpYXQiOjE3OTY3NDE4NjZ9.7QRjo8z845-iyWxUxcI7dmnzFZELk7Q9SwXW8eRliw8",
+        "linkType": "public"
+      },
+      "__v": {
+        "$numberInt": "0"
+      }
+    },
+    {
+      "_id": {
+        "$oid": "6b181aea1d754bf8d2082585"
+      },
+      "length": {
+        "$numberInt": "32"
+      },
+      "uploadDate": {
+        "$date": {
+          "$numberLong": "1796741866678"
+        }
+      },
+      "filename": "once.txt",
+      "metadata": {
+        "owner": "6b181aea1d754bf8d208253a",
+        "parent": "/",
+        "parentList": "/",
+        "hasThumbnail": false,
+        "isVideo": false,
+        "thumbnailID": "",
+        "size": {
+          "$numberInt": "31"
+        },
+        "IV": {
+          "$binary": {
+            "base64": "HHDQdGNFDqo3A3zSzu/Ojg==",
+            "subType": "00"
+          }
+        },
+        "filePath": "/tmp/mydrive-fixture-storage-E34SsE/624076da-81c1-4ad4-90e2-2d9a8b16bf4a",
+        "_id": {
+          "$oid": "6b181aea1d754bf8d2082586"
+        },
+        "link": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJfaWQiOiI2YjE4MWFlYTFkNzU0YmY4ZDIwODI1M2EiLCJpYXQiOjE3OTY3NDE4NjZ9.7QRjo8z845-iyWxUxcI7dmnzFZELk7Q9SwXW8eRliw8",
+        "linkType": "one"
+      },
+      "__v": {
+        "$numberInt": "0"
+      }
+    }
+  ],
+  "folders": [
+    {
+      "_id": {
+        "$oid": "6b181aea1d754bf8d2082546"
+      },
+      "name": "Documents",
+      "parent": "/",
+      "owner": "6b181aea1d754bf8d208253a",
+      "parentList": [
+        "/"
+      ],
+      "createdAt": {
+        "$date": {
+          "$numberLong": "1796741866489"
+        }
+      },
+      "updatedAt": {
+        "$date": {
+          "$numberLong": "1796741866489"
+        }
+      },
+      "__v": {
+        "$numberInt": "0"
+      }
+    },
+    {
+      "_id": {
+        "$oid": "6b181aea1d754bf8d208254b"
+      },
+      "name": "2024",
+      "parent": "6b181aea1d754bf8d2082546",
+      "owner": "6b181aea1d754bf8d208253a",
+      "parentList": [
+        "/",
+        "6b181aea1d754bf8d2082546"
+      ],
+      "createdAt": {
+        "$date": {
+          "$numberLong": "1796741866501"
+        }
+      },
+      "updatedAt": {
+        "$date": {
+          "$numberLong": "1796741866501"
+        }
+      },
+      "__v": {
+        "$numberInt": "0"
+      }
+    }
+  ],
+  "thumbnails": [
+    {
+      "_id": {
+        "$oid": "6b181aea1d754bf8d208256b"
+      },
+      "name": "picture.png",
+      "owner": "6b181aea1d754bf8d208253a",
+      "path": "/tmp/mydrive-fixture-storage-E34SsE/8bc95eea-28e9-4c79-b6ff-b7f67d0bbba3",
+      "IV": {
+        "$binary": {
+          "base64": "fpOtDH0mvn+3kYmXpWuHPA==",
+          "subType": "00"
+        }
+      },
+      "s3ID": "8bc95eea-28e9-4c79-b6ff-b7f67d0bbba3",
+      "createdAt": {
+        "$date": {
+          "$numberLong": "1796741866609"
+        }
+      },
+      "updatedAt": {
+        "$date": {
+          "$numberLong": "1796741866609"
+        }
+      },
+      "__v": {
+        "$numberInt": "0"
+      }
+    }
+  ]
+}
