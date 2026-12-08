@@ -1,0 +1,213 @@
+// =============================================================================
+// Media gallery, photo/video preview overlay, storage page
+// Owner: media/storage agent
+// Only the owning agent edits this file. Use tokens from src/styles/theme.css
+// (var(--color-*), var(--shadow-elevation-*), var(--shape-*), var(--type-*))
+// and mixins from src/styles/_mixins.scss. Legacy --drive-* variables are
+// aliases of the tokens (see _shell.scss) and can be replaced as you go.
+// =============================================================================
+@use "../mixins" as *;
+
+.drive-storage-summary {
+  padding: 12px 0 22px;
+  border-bottom: 1px solid var(--drive-border-soft);
+}
+
+.drive-storage-summary__total {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.drive-storage-summary__total strong {
+  color: var(--drive-text);
+  font-size: clamp(34px, 4vw, 48px);
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -1px;
+}
+
+.drive-storage-summary__total span {
+  color: var(--drive-muted);
+  font-size: 16px;
+}
+
+.drive-storage-summary__bar {
+  display: flex;
+  width: 100%;
+  height: 10px;
+  margin-top: 18px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #3c4043;
+}
+
+.drive-storage-summary__segment {
+  display: block;
+  height: 100%;
+}
+
+.drive-storage-summary__segment--system {
+  background: #8ab4f8;
+}
+
+.drive-storage-summary__segment--mydrive {
+  min-width: 0;
+  background: #fbbc04;
+}
+
+.drive-storage-summary__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 28px;
+  margin: 16px 0 0;
+}
+
+.drive-storage-summary__legend-item {
+  display: grid;
+  grid-template-columns: 10px auto;
+  align-items: center;
+  column-gap: 8px;
+  color: var(--drive-muted);
+}
+
+.drive-storage-summary__legend-item::before {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #5f6368;
+  content: "";
+}
+
+.drive-storage-summary__legend-item--system::before {
+  background: #8ab4f8;
+}
+
+.drive-storage-summary__legend-item--mydrive::before {
+  background: #fbbc04;
+}
+
+.drive-storage-summary__legend-item dt {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.drive-storage-summary__legend-item dd {
+  grid-column: 2;
+  margin: 1px 0 0;
+  color: var(--drive-subtle);
+  font-size: 12px;
+}
+
+.drive-storage-summary__note {
+  max-width: 720px;
+  margin: 18px 0 0;
+  color: var(--drive-subtle);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.drive-storage-file-table {
+  table-layout: fixed;
+}
+
+.drive-storage-file-table th {
+  padding: 0 16px 10px;
+  color: var(--drive-muted);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.drive-storage-file-table th:nth-child(2),
+.drive-storage-file-row td:nth-child(2) {
+  width: 150px;
+  text-align: right;
+}
+
+.drive-storage-file-table th:nth-child(3),
+.drive-storage-file-row td:nth-child(3) {
+  width: 56px;
+}
+
+.drive-storage-file-row td {
+  height: 56px;
+  padding: 8px 16px;
+  font-size: 14px;
+}
+
+.drive-storage-file-row__name {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 14px;
+}
+
+.drive-storage-file-row__name > span {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 8px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.drive-storage-file-row__name p {
+  overflow: hidden;
+  margin: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drive-storage-file-row__actions {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.drive-storage-files-empty {
+  padding: 28px 16px;
+  border-top: 1px solid var(--drive-border-soft);
+  color: var(--drive-subtle);
+  font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .drive-storage-summary__total {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .drive-storage-summary__legend {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .drive-storage-file-table th:nth-child(2),
+  .drive-storage-file-row td:nth-child(2) {
+    width: 104px;
+  }
+}
+
+
+.drive-media-content {
+  padding: 0 22px 24px;
+}
+
+.drive-media-content__heading {
+  min-height: 64px;
+  margin: 0;
+}
+
+.drive-media-content__heading h2 {
+  color: var(--drive-text);
+  font-size: 24px;
+  font-weight: 400;
+}
+

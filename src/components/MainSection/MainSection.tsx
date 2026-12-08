@@ -1,6 +1,7 @@
 import DataForm from "../Dataform/Dataform";
 import RightSection from "../RightSection/RightSection";
 import { memo, useRef } from "react";
+import classNames from "classnames";
 import LeftSection from "../LeftSection/LeftSection";
 import { useUtils } from "../../hooks/utils";
 import Medias from "../Medias/Medias";
@@ -10,6 +11,12 @@ import FileInfoPopup from "../FileInfoPopup/FileInfoPopup";
 import SharePopup from "../SharePopup/SharePopup";
 import MoverPopup from "../MoverPopup/MoverPopup";
 
+/**
+ * App shell body: sidebar | rounded content panel | details panel.
+ * The content panel (.drive-main) frames Dataform / Medias, which keep their
+ * own scroll container (scrollDivRef). The details panel is a sibling frame
+ * that slides open while an item is selected.
+ */
 const MainSection = memo(() => {
   const popupModalItem = useAppSelector(
     (state) => state.selected.popupModal.file
@@ -20,6 +27,9 @@ const MainSection = memo(() => {
   const moveModalItemType = useAppSelector(
     (state) => state.selected.moveModal.type
   );
+  const detailsOpen = useAppSelector(
+    (state) => state.selected.mainSection.id !== ""
+  );
   const scrollDivRef = useRef<HTMLDivElement>(null);
 
   const isMediaSelected =
@@ -28,32 +38,44 @@ const MainSection = memo(() => {
 
   const { isMedia } = useUtils();
   return (
-    <div className="drive-layout">
-      <div className="flex h-full">
-        {isMediaSelected && (
-          <PhotoViewerPopup file={popupModalItem} key={popupModalItem._id} />
-        )}
+    <div className="drive-shell">
+      {isMediaSelected && (
+        <PhotoViewerPopup file={popupModalItem} key={popupModalItem._id} />
+      )}
 
-        {isFileInfoSelected && <FileInfoPopup />}
+      {isFileInfoSelected && <FileInfoPopup />}
 
-        {shareModalItem && <SharePopup />}
+      {shareModalItem && <SharePopup />}
 
-        {moveModalItemType && <MoverPopup />}
+      {moveModalItemType && <MoverPopup />}
 
-        <div className="drive-layout__body flex flex-row dynamic-height w-screen">
-          <LeftSection scrollDivRef={scrollDivRef} />
+      <LeftSection scrollDivRef={scrollDivRef} />
 
+      <div className="drive-layout">
+        <main className="drive-main" id="drive-main">
           {!isMedia ? (
             <DataForm scrollDivRef={scrollDivRef} />
           ) : (
             <Medias scrollDivRef={scrollDivRef} />
           )}
+        </main>
 
-          <RightSection />
-        </div>
+        <aside
+          className={classNames("drive-details-frame", {
+            "drive-details-frame--open": detailsOpen,
+          })}
+          aria-label="Details"
+          aria-hidden={!detailsOpen}
+        >
+          <div className="drive-details-frame__panel">
+            <RightSection />
+          </div>
+        </aside>
       </div>
     </div>
   );
 });
+
+MainSection.displayName = "MainSection";
 
 export default MainSection;

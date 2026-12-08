@@ -23,7 +23,7 @@ import AlertIcon from "../../icons/AlertIcon";
 import StorageSummary from "../StorageSummary/StorageSummary";
 
 const DataForm = memo(
-  ({ scrollDivRef }: { scrollDivRef: React.RefObject<HTMLDivElement> }) => {
+  ({ scrollDivRef }: { scrollDivRef: React.RefObject<HTMLDivElement | null> }) => {
     const {
       isTrash,
       isHome,

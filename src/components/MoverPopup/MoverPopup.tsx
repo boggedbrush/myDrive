@@ -190,7 +190,7 @@ const MoverPopup = () => {
 
   return (
     <div
-      className="w-screen dynamic-height bg-black bg-opacity-80 absolute top-0 left-0 right-0 bottom-0 z-50 flex justify-center items-center flex-col"
+      className="w-screen dynamic-height bg-black/80 absolute top-0 left-0 right-0 bottom-0 z-50 flex justify-center items-center flex-col"
       id="outer-wrapper"
       onClick={wrapperClick}
     >
@@ -219,7 +219,7 @@ const MoverPopup = () => {
           />
           {!multiSelectMode && (
             <input
-              className="w-full py-2 px-3 text-black border border-gray-primary rounded-md text-sm outline-none"
+              className="w-full py-2 px-3 text-black border border-gray-primary rounded-md text-sm outline-hidden"
               placeholder="Search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}

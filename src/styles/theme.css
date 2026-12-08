@@ -1,0 +1,417 @@
+/*
+ * myDrive design tokens + Tailwind CSS v4 entry point.
+ * Owner: foundation (do not edit from screen work; ask for new tokens instead).
+ *
+ * Single source of truth for colour, elevation, shape, type, state layers and
+ * motion. Everything is a CSS custom property, so it can be used from:
+ *   - SCSS / CSS:  color: var(--color-on-surface); box-shadow: var(--shadow-elevation-2);
+ *   - Tailwind:    bg-surface text-on-surface-variant shadow-elevation-2 rounded-shape-lg
+ *                  font-display type-title-medium ease-standard dark:...
+ *
+ * Theming: light is the default. Dark applies when <html data-theme="dark">
+ * (set by src/theme/theme.ts before first paint, resolving "system" from
+ * prefers-color-scheme), and, if no script ran at all, when the OS prefers dark.
+ *
+ * Imported from src/app.tsx BEFORE styles.scss. Plain CSS on purpose: Tailwind
+ * v4 does not run through Sass.
+ */
+@import "tailwindcss";
+
+/* Tailwind's `dark:` variant follows the resolved theme attribute. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* ---------------------------------------------------------------------------
+ * Breakpoints: the project's custom screens (replace Tailwind's defaults).
+ * Components depend on every one of these names.
+ * ------------------------------------------------------------------------- */
+@theme {
+  --breakpoint-*: initial;
+  --breakpoint-xxs: 360px;
+  --breakpoint-xs: 480px;
+  --breakpoint-sm: 640px;
+  --breakpoint-fileListShowDetails: 680px;
+  --breakpoint-md: 768px;
+  --breakpoint-fileTextXSM: 900px;
+  --breakpoint-quickAccessOne: 1000px;
+  --breakpoint-fileTextSM: 1000px;
+  --breakpoint-lg: 1024px;
+  --breakpoint-desktopMode: 1100px;
+  --breakpoint-fileTextMD: 1200px;
+  --breakpoint-quickAccessTwo: 1210px;
+  --breakpoint-xl: 1280px;
+  --breakpoint-fileTextLG: 1400px;
+  --breakpoint-quickAccessThree: 1420px;
+  --breakpoint-xxl: 1536px;
+  --breakpoint-quickAccessFour: 1600px;
+  --breakpoint-fileTextXL: 1600px;
+}
+
+/* ---------------------------------------------------------------------------
+ * Theme tokens exposed to Tailwind (light values). `static` keeps every
+ * variable in the output even when no utility uses it, so SCSS can rely on it.
+ * ------------------------------------------------------------------------- */
+@theme static {
+  /* Fonts */
+  --font-display: "Figtree Variable", "Figtree", "Roboto Variable", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-body: "Roboto Variable", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: var(--font-body);
+
+  /* Surfaces */
+  --color-background: #f8fafd; /* app chrome behind header/sidebar */
+  --color-surface: #ffffff; /* main content panel, details panel */
+  --color-surface-container-lowest: #ffffff;
+  --color-surface-container-low: #f0f4f9; /* subtle fills, cards */
+  --color-surface-container: #e9eef6; /* search field, chips */
+  --color-surface-container-high: #e1e5ea;
+  --color-surface-container-highest: #dde3ea;
+  --color-menu: #ffffff; /* menus, suggestion dropdown */
+  --color-dialog: #ffffff;
+  --color-search: #e9eef6;
+  --color-search-focus: #ffffff;
+  --color-fab: #ffffff; /* New button / FAB */
+  --color-on-fab: #1f1f1f;
+
+  /* Content */
+  --color-on-surface: #1f1f1f;
+  --color-on-surface-variant: #444746;
+  --color-on-surface-muted: #747775;
+  --color-outline: #747775;
+  --color-outline-variant: #c7c7c7;
+  --color-divider: #e1e3e1;
+
+  /* Accent */
+  --color-primary: #0b57d0;
+  --color-on-primary: #ffffff;
+  --color-primary-hover: #0842a0;
+  --color-primary-container: #d3e3fd;
+  --color-on-primary-container: #041e49;
+  --color-secondary-container: #c2e7ff; /* selected nav item / row */
+  --color-on-secondary-container: #001d35;
+  --color-selected: #c2e7ff;
+  --color-on-selected: #001d35;
+  --color-focus-ring: #0b57d0;
+  --color-link: #0b57d0;
+
+  /* Status */
+  --color-error: #b3261e;
+  --color-on-error: #ffffff;
+  --color-error-container: #f9dedc;
+  --color-on-error-container: #410e0b;
+  --color-success: #146c2e;
+  --color-success-container: #c4eed0;
+  --color-warning: #8a5300;
+  --color-warning-container: #ffdfa6;
+
+  /* Inverse (tooltips, snackbars) */
+  --color-inverse-surface: #303030;
+  --color-inverse-on-surface: #f2f2f2;
+  --color-inverse-primary: #a8c7fa;
+  --color-scrim: rgb(0 0 0 / 0.32);
+
+  /* File-type glyph colours (Drive-like conventions, not brand colours) */
+  --color-file-folder: #444746;
+  --color-file-image: #d7443e;
+  --color-file-video: #d7443e;
+  --color-file-audio: #d7443e;
+  --color-file-pdf: #d7443e;
+  --color-file-document: #3a78e6;
+  --color-file-spreadsheet: #1e8e4e;
+  --color-file-presentation: #f0a619;
+  --color-file-archive: #5f6368;
+  --color-file-code: #6d55c8;
+  --color-file-generic: #4f6fa8;
+
+  /* Brand (myDrive logo) */
+  --color-brand-1: #5b4ee8;
+  --color-brand-2: #18b7c9;
+
+  /* Legacy colour names kept for components not yet restyled */
+  --color-white-hover: #f6f5fd;
+  --color-gray-primary: #637381;
+  --color-gray-secondary: #e8eef2;
+  --color-gray-third: #ebe9f9;
+  --color-light-primary: rgba(60, 133, 238, 0.4);
+
+  /* Elevation (M3 levels 1-5) */
+  --shadow-elevation-1: 0 1px 2px 0 rgb(0 0 0 / 0.3),
+    0 1px 3px 1px rgb(0 0 0 / 0.15);
+  --shadow-elevation-2: 0 1px 2px 0 rgb(0 0 0 / 0.3),
+    0 2px 6px 2px rgb(0 0 0 / 0.15);
+  --shadow-elevation-3: 0 1px 3px 0 rgb(0 0 0 / 0.3),
+    0 4px 8px 3px rgb(0 0 0 / 0.15);
+  --shadow-elevation-4: 0 2px 3px 0 rgb(0 0 0 / 0.3),
+    0 6px 10px 4px rgb(0 0 0 / 0.15);
+  --shadow-elevation-5: 0 4px 4px 0 rgb(0 0 0 / 0.3),
+    0 8px 12px 6px rgb(0 0 0 / 0.15);
+
+  /* Motion easings (Tailwind: ease-standard, ease-emphasized-decelerate...) */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-standard-decelerate: cubic-bezier(0, 0, 0, 1);
+  --ease-standard-accelerate: cubic-bezier(0.3, 0, 1, 1);
+  --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-emphasized-accelerate: cubic-bezier(0.3, 0, 0.8, 0.15);
+}
+
+/* Aliases so Tailwind can use the shape scale: rounded-shape-xs .. rounded-shape-full */
+@theme inline {
+  --radius-shape-xs: var(--shape-xs);
+  --radius-shape-sm: var(--shape-sm);
+  --radius-shape-md: var(--shape-md);
+  --radius-shape-lg: var(--shape-lg);
+  --radius-shape-xl: var(--shape-xl);
+  --radius-shape-full: var(--shape-full);
+}
+
+/* ---------------------------------------------------------------------------
+ * Tokens that Tailwind does not need a namespace for.
+ * ------------------------------------------------------------------------- */
+:root {
+  color-scheme: light;
+
+  /* Shape */
+  --shape-none: 0;
+  --shape-xs: 4px;
+  --shape-sm: 8px;
+  --shape-md: 12px;
+  --shape-lg: 16px;
+  --shape-xl: 28px;
+  --shape-full: 9999px;
+
+  /* Spacing (4px grid) */
+  --space-0: 0;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* Layout metrics (Drive-like) */
+  --header-height: 64px;
+  --sidebar-width: 256px;
+  --details-width: 360px;
+  --content-radius: 16px;
+  --content-gap: 16px;
+  --nav-item-height: 32px;
+  --icon-button-size: 40px;
+  --search-height: 48px;
+  --search-max-width: 720px;
+
+  /* Type scale: use as `font: var(--type-body-medium)` or the
+     Tailwind utilities `type-body-medium` etc. */
+  --type-display-small: 400 36px/44px var(--font-display);
+  --type-headline-large: 400 32px/40px var(--font-display);
+  --type-headline-medium: 400 28px/36px var(--font-display);
+  --type-headline-small: 400 24px/32px var(--font-display);
+  --type-title-large: 400 22px/28px var(--font-display);
+  --type-title-medium: 500 16px/24px var(--font-display);
+  --type-title-small: 500 14px/20px var(--font-body);
+  --type-body-large: 400 16px/24px var(--font-body);
+  --type-body-medium: 400 14px/20px var(--font-body);
+  --type-body-small: 400 12px/16px var(--font-body);
+  --type-label-large: 500 14px/20px var(--font-display);
+  --type-label-medium: 500 12px/16px var(--font-body);
+  --type-label-small: 500 11px/16px var(--font-body);
+
+  /* State layers (opacity of currentColor overlay) */
+  --state-hover: 0.08;
+  --state-focus: 0.1;
+  --state-pressed: 0.1;
+  --state-dragged: 0.16;
+  --state-disabled-container: 0.12;
+  --state-disabled-content: 0.38;
+
+  /* Motion durations */
+  --motion-duration-short1: 50ms;
+  --motion-duration-short2: 100ms;
+  --motion-duration-short3: 150ms;
+  --motion-duration-short4: 200ms;
+  --motion-duration-medium1: 250ms;
+  --motion-duration-medium2: 300ms;
+  --motion-duration-medium3: 350ms;
+  --motion-duration-medium4: 400ms;
+  --motion-duration-long1: 450ms;
+  --motion-duration-long2: 500ms;
+
+  /* Stacking */
+  --z-header: 30;
+  --z-fab: 40;
+  --z-drawer: 60;
+  --z-menu: 1000;
+  --z-dialog: 1100;
+  --z-tooltip: 1200;
+  --z-snackbar: 1300;
+}
+
+/* ---------------------------------------------------------------------------
+ * Dark theme. Kept as one block so the explicit attribute and the no-JS
+ * media-query fallback stay identical.
+ * ------------------------------------------------------------------------- */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-background: #1b1b1b;
+  --color-surface: #131314;
+  --color-surface-container-lowest: #0e0e0e;
+  --color-surface-container-low: #1e1f20;
+  --color-surface-container: #282a2c;
+  --color-surface-container-high: #333537;
+  --color-surface-container-highest: #3c3e40;
+  --color-menu: #2d2e30;
+  --color-dialog: #282a2c;
+  --color-search: #282a2c;
+  --color-search-focus: #333537;
+  --color-fab: #37393b;
+  --color-on-fab: #e3e3e3;
+  --color-on-surface: #e3e3e3;
+  --color-on-surface-variant: #c4c7c5;
+  --color-on-surface-muted: #8e918f;
+  --color-outline: #8e918f;
+  --color-outline-variant: #444746;
+  --color-divider: #333537;
+  --color-primary: #a8c7fa;
+  --color-on-primary: #062e6f;
+  --color-primary-hover: #d3e3fd;
+  --color-primary-container: #0842a0;
+  --color-on-primary-container: #d3e3fd;
+  --color-secondary-container: #004a77;
+  --color-on-secondary-container: #c2e7ff;
+  --color-selected: #004a77;
+  --color-on-selected: #c2e7ff;
+  --color-focus-ring: #a8c7fa;
+  --color-link: #a8c7fa;
+  --color-error: #f2b8b5;
+  --color-on-error: #601410;
+  --color-error-container: #8c1d18;
+  --color-on-error-container: #f9dedc;
+  --color-success: #6dd58c;
+  --color-success-container: #0f5223;
+  --color-warning: #ffb95c;
+  --color-warning-container: #653e00;
+  --color-inverse-surface: #e3e3e3;
+  --color-inverse-on-surface: #303030;
+  --color-inverse-primary: #0b57d0;
+  --color-scrim: rgb(0 0 0 / 0.5);
+  --color-file-folder: #c4c7c5;
+  --color-file-image: #f28b82;
+  --color-file-video: #f28b82;
+  --color-file-audio: #f28b82;
+  --color-file-pdf: #f28b82;
+  --color-file-document: #8ab4f8;
+  --color-file-spreadsheet: #81c995;
+  --color-file-presentation: #fdd663;
+  --color-file-archive: #bdc1c6;
+  --color-file-code: #c5b8ff;
+  --color-file-generic: #a8c7fa;
+  --color-brand-1: #8c82ff;
+  --color-brand-2: #4dd8e6;
+  --shadow-elevation-1: 0 1px 2px 0 rgb(0 0 0 / 0.6),
+    0 1px 3px 1px rgb(0 0 0 / 0.3);
+  --shadow-elevation-2: 0 1px 2px 0 rgb(0 0 0 / 0.6),
+    0 2px 6px 2px rgb(0 0 0 / 0.3);
+  --shadow-elevation-3: 0 1px 3px 0 rgb(0 0 0 / 0.6),
+    0 4px 8px 3px rgb(0 0 0 / 0.3);
+  --shadow-elevation-4: 0 2px 3px 0 rgb(0 0 0 / 0.6),
+    0 6px 10px 4px rgb(0 0 0 / 0.3);
+  --shadow-elevation-5: 0 4px 4px 0 rgb(0 0 0 / 0.6),
+    0 8px 12px 6px rgb(0 0 0 / 0.3);
+}
+
+/* No-JS fallback: follow the OS when no theme attribute was set. Mirrors the
+   block above; keep them in sync. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --color-background: #1b1b1b;
+    --color-surface: #131314;
+    --color-surface-container-low: #1e1f20;
+    --color-surface-container: #282a2c;
+    --color-surface-container-high: #333537;
+    --color-menu: #2d2e30;
+    --color-dialog: #282a2c;
+    --color-search: #282a2c;
+    --color-search-focus: #333537;
+    --color-fab: #37393b;
+    --color-on-fab: #e3e3e3;
+    --color-on-surface: #e3e3e3;
+    --color-on-surface-variant: #c4c7c5;
+    --color-on-surface-muted: #8e918f;
+    --color-outline: #8e918f;
+    --color-outline-variant: #444746;
+    --color-divider: #333537;
+    --color-primary: #a8c7fa;
+    --color-on-primary: #062e6f;
+    --color-secondary-container: #004a77;
+    --color-on-secondary-container: #c2e7ff;
+    --color-selected: #004a77;
+    --color-on-selected: #c2e7ff;
+    --color-focus-ring: #a8c7fa;
+    --color-inverse-surface: #e3e3e3;
+    --color-inverse-on-surface: #303030;
+    --color-file-folder: #c4c7c5;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Tailwind v4 compatibility + base.
+ * ------------------------------------------------------------------------- */
+@layer base {
+  /* v4 changed the default border colour to currentColor; keep v3's
+     light hairline look, but themed. */
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-divider, currentColor);
+  }
+
+  /* v4 preflight no longer sets cursor:pointer on buttons. */
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Custom utilities
+ * ------------------------------------------------------------------------- */
+@utility type-display-small { font: var(--type-display-small); }
+@utility type-headline-large { font: var(--type-headline-large); }
+@utility type-headline-medium { font: var(--type-headline-medium); }
+@utility type-headline-small { font: var(--type-headline-small); }
+@utility type-title-large { font: var(--type-title-large); }
+@utility type-title-medium { font: var(--type-title-medium); }
+@utility type-title-small { font: var(--type-title-small); }
+@utility type-body-large { font: var(--type-body-large); }
+@utility type-body-medium { font: var(--type-body-medium); }
+@utility type-body-small { font: var(--type-body-small); }
+@utility type-label-large { font: var(--type-label-large); letter-spacing: 0.1px; }
+@utility type-label-medium { font: var(--type-label-medium); letter-spacing: 0.5px; }
+@utility type-label-small { font: var(--type-label-small); letter-spacing: 0.5px; }
+
+/* M3 state layer: a currentColor overlay that reacts to hover/focus/press.
+   Add `state-layer` to any interactive element (it uses ::before). */
+@utility state-layer {
+  position: relative;
+  isolation: isolate;
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: currentColor;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--motion-duration-short3) linear;
+  }
+  &:hover::before { opacity: var(--state-hover); }
+  &:focus-visible::before { opacity: var(--state-focus); }
+  &:active::before { opacity: var(--state-pressed); }
+  &:disabled::before, &[aria-disabled="true"]::before { opacity: 0; }
+}

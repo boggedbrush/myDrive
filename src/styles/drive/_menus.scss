@@ -1,0 +1,266 @@
+// =============================================================================
+// Context menu, multi-select toolbar, right details panel contents
+// Owner: menus agent
+// Only the owning agent edits this file. Use tokens from src/styles/theme.css
+// (var(--color-*), var(--shadow-elevation-*), var(--shape-*), var(--type-*))
+// and mixins from src/styles/_mixins.scss. Legacy --drive-* variables are
+// aliases of the tokens (see _shell.scss) and can be replaced as you go.
+// =============================================================================
+@use "../mixins" as *;
+
+.drive-context-menu {
+  position: fixed;
+  z-index: 50;
+  width: 320px;
+  max-width: calc(100vw - 24px);
+  padding: 8px 0;
+  overflow: hidden;
+  border: 1px solid var(--drive-border-soft);
+  border-radius: 8px;
+  background: #1f1f1f;
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.34),
+    0 2px 6px rgba(0, 0, 0, 0.36);
+  color: var(--drive-text);
+  transform-origin: top left;
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+}
+
+.drive-context-menu--hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.98);
+}
+
+.drive-context-menu--visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.drive-context-menu__group {
+  padding: 0;
+}
+
+.drive-context-menu__divider {
+  height: 1px;
+  margin: 2px 0;
+  background: var(--drive-border);
+}
+
+.drive-context-menu__item {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 12px;
+  gap: 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--drive-text);
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.drive-context-menu__item:hover,
+.drive-context-menu__item:focus-visible {
+  background: #2b2c2f;
+  color: #fff;
+}
+
+.drive-context-menu__item--danger:hover,
+.drive-context-menu__item--danger:focus-visible {
+  color: #f28b82;
+}
+
+.drive-context-menu__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  color: var(--drive-muted);
+}
+
+.drive-context-menu__icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+
+.drive-right-section {
+  color: var(--drive-muted);
+  background: transparent;
+}
+
+.drive-utility-rail {
+  width: 56px;
+  min-width: 56px;
+  max-width: 56px;
+  justify-content: center;
+}
+
+.drive-utility-stack {
+  display: flex;
+  width: 56px;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding-top: 13px;
+}
+
+.drive-utility-stack button,
+.drive-details__actions button {
+  display: flex;
+  width: 40px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  padding: 9px;
+  border: 0;
+  border-radius: 50%;
+  color: var(--drive-muted);
+  background: transparent;
+}
+
+.drive-utility-stack button:hover,
+.drive-details__actions button:hover {
+  color: var(--drive-text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.drive-utility-stack button svg,
+.drive-details__actions button svg {
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+}
+
+.drive-utility-stack__divider {
+  width: 20px;
+  height: 1px;
+  margin: 5px 0;
+  background: var(--drive-border-soft);
+}
+
+// Sits inside the shell's .drive-details-frame__panel (rounded surface).
+.drive-details-panel {
+  width: 100%;
+  min-height: 100%;
+  overflow: hidden;
+  color: var(--color-on-surface);
+  background: transparent;
+}
+
+.drive-details {
+  background: transparent;
+}
+
+.drive-details__banner {
+  position: relative;
+  display: flex;
+  height: 64px;
+  align-items: center;
+  padding: 0 16px;
+  border-bottom: 2px solid;
+}
+
+.drive-details__type {
+  display: flex;
+  min-width: 40px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  border-radius: 5px;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.drive-details__close {
+  position: absolute;
+  top: 12px;
+  right: 10px;
+  display: flex;
+  width: 40px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  border: 0;
+  border-radius: 50%;
+  color: var(--drive-muted);
+  background: transparent;
+}
+
+.drive-details__close:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.drive-details__close svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+
+.drive-details__name,
+.drive-details__information {
+  padding: 20px;
+}
+
+.drive-details__name p {
+  margin: 0;
+  overflow: hidden;
+  color: var(--drive-text);
+  font-size: 15px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.drive-details__information {
+  padding-top: 0;
+}
+
+.drive-details__heading {
+  margin: 0 0 12px;
+  color: var(--drive-text);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.drive-details__row {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  border-bottom: 1px solid var(--drive-border-soft);
+  color: var(--drive-text);
+  font-size: 13px;
+}
+
+.drive-details__row span:first-child {
+  color: var(--drive-subtle);
+}
+
+.drive-details__row span:last-child {
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drive-details__actions {
+  display: flex;
+  justify-content: space-around;
+  padding: 8px;
+  border-top: 1px solid var(--drive-border-soft);
+}
+

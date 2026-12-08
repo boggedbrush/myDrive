@@ -3,8 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 // TODO: Fix anys
 export const useInfiniteScroll = () => {
   const [reachedIntersect, setReachedIntersect] = useState(false);
-  const observer = useRef() as any;
-  const sentinelRef = useRef();
+  const observer = useRef<IntersectionObserver | undefined>(undefined);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   const handleObserver = useCallback(
     (entries: any) => {
@@ -34,7 +34,7 @@ export const useInfiniteScroll = () => {
 
     return () => {
       if (sentinelRef.current) {
-        observer.current.disconnect();
+        observer.current?.disconnect();
       }
     };
   }, [handleObserver]);

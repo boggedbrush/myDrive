@@ -8,7 +8,7 @@ import { setSortBy } from "../../reducers/filter";
 import ParentBar from "../ParentBar/ParentBar";
 
 const Folders = memo(
-  ({ scrollDivRef }: { scrollDivRef: React.RefObject<HTMLDivElement> }) => {
+  ({ scrollDivRef }: { scrollDivRef: React.RefObject<HTMLDivElement | null> }) => {
     const { data: folders } = useFolders(false);
     const { isTrash, isSearch, isHome, isMyDrive } = useUtils();
     const sortBy = useAppSelector((state) => state.filter.sortBy);

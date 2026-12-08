@@ -15,7 +15,7 @@ import ActionsIcon from "../../icons/ActionsIcon";
 
 interface FolderItemProps {
   folder: FolderInterface;
-  scrollDivRef: React.RefObject<HTMLDivElement>;
+  scrollDivRef: React.RefObject<HTMLDivElement | null>;
 }
 
 const FolderItem: React.FC<FolderItemProps> = memo((props) => {

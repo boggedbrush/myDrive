@@ -2,7 +2,7 @@ import Header from "../Header/Header";
 import MainSection from "../MainSection/MainSection";
 import Uploader from "../Uploader/Uploader";
 import { useAppSelector } from "../../hooks/store";
-import { ToastContainer } from "react-toastify";
+import { SnackbarContainer } from "../ui/Snackbar";
 
 const Homepage = () => {
   const showUploader = useAppSelector(
@@ -11,15 +11,10 @@ const Homepage = () => {
 
   return (
     <div className="drive-app">
-      <div>
-        <Header />
-        <div className="flex space-between">
-          <MainSection />
-          {showUploader && <Uploader />}
-        </div>
-      </div>
-
-      <ToastContainer position="bottom-left" pauseOnFocusLoss={false} />
+      <Header />
+      <MainSection />
+      {showUploader && <Uploader />}
+      <SnackbarContainer />
     </div>
   );
 };

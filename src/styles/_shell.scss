@@ -1,0 +1,712 @@
+// =============================================================================
+// App shell: header, search, sidebar / drawer, New button + FAB, content frame,
+// details frame, legacy variable aliases. Owner: foundation.
+// =============================================================================
+@use "./mixins" as *;
+
+// -----------------------------------------------------------------------------
+// Legacy variable aliases. Older drive-* rules in the partials use these; they
+// now follow the light/dark tokens. Prefer the tokens in new code.
+// -----------------------------------------------------------------------------
+:root {
+  --drive-chrome: var(--color-background);
+  --drive-surface: var(--color-surface);
+  --drive-search: var(--color-search);
+  --drive-card: var(--color-surface-container-low);
+  --drive-card-hover: var(--color-surface-container);
+  --drive-border: var(--color-outline-variant);
+  --drive-border-soft: var(--color-divider);
+  --drive-text: var(--color-on-surface);
+  --drive-muted: var(--color-on-surface-variant);
+  --drive-subtle: var(--color-on-surface-muted);
+  --drive-accent: var(--color-primary);
+  --drive-accent-soft: var(--color-on-secondary-container);
+  --drive-selected: var(--color-secondary-container);
+  --drive-focus: var(--color-focus-ring);
+}
+
+// =============================================================================
+// App shell
+// =============================================================================
+
+.drive-app {
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--color-background);
+  color: var(--color-on-surface);
+  font: var(--type-body-medium);
+}
+
+// ---- Header -----------------------------------------------------------------
+.drive-header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--z-header);
+  display: flex;
+  width: 100%;
+  height: var(--header-height);
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 16px;
+  background: var(--color-background);
+  color: var(--color-on-surface);
+  user-select: none;
+
+  @include mobile {
+    gap: 4px;
+    padding: 8px;
+  }
+}
+
+.drive-header__brand {
+  display: flex;
+  width: calc(var(--sidebar-width) - 16px);
+  flex: none;
+  align-items: center;
+
+  @include mobile {
+    display: none;
+  }
+}
+
+.drive-header__brand-link {
+  @include reset-button;
+  display: inline-flex;
+  height: 48px;
+  align-items: center;
+  padding: 0 8px 0 4px;
+  border-radius: var(--shape-full);
+  cursor: pointer;
+}
+
+.drive-header__menu {
+  display: none;
+
+  @include mobile {
+    display: inline-flex;
+  }
+}
+
+.drive-header__search {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.drive-header__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding-left: 16px;
+
+  @include mobile {
+    padding-left: 0;
+  }
+}
+
+.drive-header__desktop-only {
+  @include mobile {
+    display: none !important;
+  }
+}
+
+.drive-account-button {
+  @include reset-button;
+  @include state-layer;
+  display: inline-flex;
+  width: 48px;
+  height: 48px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--shape-full);
+  cursor: pointer;
+}
+
+// Account menu header card
+.drive-account-menu.ui-menu {
+  width: 320px;
+  border-radius: var(--shape-lg);
+}
+
+.drive-account-menu__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 16px 12px;
+  text-align: center;
+}
+
+.drive-account-menu__email {
+  @include truncate;
+  max-width: 100%;
+  color: var(--color-on-surface);
+  font: var(--type-title-small);
+}
+
+.drive-account-menu__hint {
+  color: var(--color-on-surface-variant);
+  font: var(--type-body-small);
+}
+
+// Keyboard shortcuts dialog
+.drive-shortcuts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px 24px;
+  margin: 0;
+  color: var(--color-on-surface);
+
+  dt {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  dd {
+    margin: 0;
+    color: var(--color-on-surface-variant);
+  }
+
+  kbd {
+    min-width: 24px;
+    padding: 2px 8px;
+    border: 1px solid var(--color-outline-variant);
+    border-radius: var(--shape-xs);
+    background: var(--color-surface-container-low);
+    font: 500 12px/18px var(--font-body);
+    text-align: center;
+  }
+}
+
+// ---- Search -----------------------------------------------------------------
+.drive-search {
+  position: relative;
+  width: 100%;
+  max-width: var(--search-max-width);
+  height: var(--search-height);
+  flex: 1 1 auto;
+  border-radius: calc(var(--search-height) / 2);
+  background: var(--color-search);
+  color: var(--color-on-surface);
+  transition:
+    background-color var(--motion-duration-short3) linear,
+    box-shadow var(--motion-duration-short3) linear;
+
+  &:focus-within,
+  &--focused {
+    background: var(--color-search-focus);
+    box-shadow: var(--shadow-elevation-1);
+  }
+
+  &--open {
+    border-radius: calc(var(--search-height) / 2) calc(var(--search-height) / 2) 0 0;
+    box-shadow: var(--shadow-elevation-2);
+  }
+}
+
+.drive-search__field {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  padding: 0 4px;
+}
+
+.drive-search__leading {
+  display: inline-flex;
+  width: 48px;
+  height: 48px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+
+.drive-search__input {
+  min-width: 0;
+  height: 100%;
+  flex: 1;
+  padding: 0 4px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--color-on-surface);
+  font: var(--type-body-large);
+
+  &::placeholder {
+    color: var(--color-on-surface-variant);
+    opacity: 1;
+  }
+
+  &:focus-visible {
+    outline: none;
+  }
+
+  &::-webkit-search-cancel-button {
+    display: none;
+  }
+}
+
+.drive-search__trailing {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.drive-search__suggestions {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  z-index: var(--z-menu);
+  max-height: min(420px, calc(100dvh - 96px));
+  padding: 0 0 8px;
+  overflow-y: auto;
+  border-top: 1px solid var(--color-divider);
+  border-radius: 0 0 calc(var(--search-height) / 2) calc(var(--search-height) / 2);
+  background: var(--color-search-focus);
+  box-shadow: var(--shadow-elevation-2);
+  clip-path: inset(0 -16px -16px -16px);
+  @include thin-scrollbar;
+}
+
+.drive-search__status {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  gap: 12px;
+  padding: 0 24px;
+  color: var(--color-on-surface-variant);
+}
+
+.drive-search__all {
+  @include reset-button;
+  @include state-layer;
+  display: flex;
+  width: 100%;
+  min-height: 40px;
+  align-items: center;
+  gap: 16px;
+  padding: 0 24px;
+  color: var(--color-primary);
+  font: var(--type-label-large);
+  cursor: pointer;
+}
+
+.drive-search-item {
+  @include reset-button;
+  @include state-layer;
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  gap: 16px;
+  padding: 4px 24px;
+  color: var(--color-on-surface);
+  cursor: pointer;
+
+  &[aria-selected="true"]::before {
+    opacity: var(--state-hover);
+  }
+
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+}
+
+.drive-search-item__text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.drive-search-item__name {
+  @include truncate;
+  font: var(--type-body-medium);
+}
+
+.drive-search-item__meta {
+  @include truncate;
+  color: var(--color-on-surface-variant);
+  font: var(--type-body-small);
+}
+
+// ---- Shell body -------------------------------------------------------------
+.drive-shell {
+  display: flex;
+  width: 100%;
+  height: 100dvh;
+  padding-top: var(--header-height);
+}
+
+// ---- Sidebar ----------------------------------------------------------------
+.drive-sidebar {
+  display: flex;
+  width: var(--sidebar-width);
+  flex: none;
+  flex-direction: column;
+  padding-bottom: 16px;
+  overflow: hidden;
+  background: var(--color-background);
+  color: var(--color-on-surface);
+  user-select: none;
+
+  @include mobile {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: var(--z-drawer);
+    width: min(300px, calc(100vw - 56px));
+    padding-top: 8px;
+    border-radius: 0 var(--shape-lg) var(--shape-lg) 0;
+    background: var(--color-surface);
+    box-shadow: var(--shadow-elevation-3);
+    transform: translateX(-105%);
+    visibility: hidden;
+    transition:
+      transform var(--motion-duration-medium2) var(--ease-emphasized-accelerate),
+      visibility 0s linear var(--motion-duration-medium2);
+
+    &--open {
+      transform: none;
+      visibility: visible;
+      transition:
+        transform var(--motion-duration-medium4) var(--ease-emphasized-decelerate),
+        visibility 0s;
+    }
+  }
+}
+
+.drive-sidebar__drawer-brand {
+  display: none;
+  padding: 4px 16px 12px 20px;
+
+  @include mobile {
+    display: flex;
+  }
+}
+
+.drive-sidebar__scrim {
+  display: none;
+
+  @include mobile {
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--z-drawer) - 1);
+    display: block;
+    background: var(--color-scrim);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--motion-duration-medium2) linear;
+
+    &--open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+  }
+}
+
+.drive-sidebar__new {
+  padding: 4px 0 16px 16px;
+
+  @include mobile {
+    display: none;
+  }
+}
+
+.drive-new-button {
+  @include reset-button;
+  @include state-layer;
+  display: inline-flex;
+  height: 56px;
+  align-items: center;
+  gap: 12px;
+  padding: 0 20px 0 16px;
+  border-radius: var(--shape-lg);
+  background: var(--color-fab);
+  box-shadow: var(--shadow-elevation-1);
+  color: var(--color-on-fab);
+  font: var(--type-label-large);
+  letter-spacing: 0.1px;
+  cursor: pointer;
+  transition: box-shadow var(--motion-duration-short3) var(--ease-standard);
+
+  &:hover {
+    box-shadow: var(--shadow-elevation-2);
+  }
+
+  &[aria-expanded="true"] {
+    box-shadow: var(--shadow-elevation-2);
+  }
+}
+
+.drive-fab {
+  @include reset-button;
+  @include state-layer;
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: var(--z-fab);
+  display: none;
+  width: 56px;
+  height: 56px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--shape-lg);
+  background: var(--color-fab);
+  box-shadow: var(--shadow-elevation-3);
+  color: var(--color-on-fab);
+  cursor: pointer;
+
+  @include mobile {
+    display: inline-flex;
+  }
+}
+
+.drive-nav {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  padding: 0 16px 0 8px;
+  overflow-y: auto;
+  @include thin-scrollbar;
+  scrollbar-width: none;
+
+  &:hover {
+    scrollbar-width: thin;
+  }
+}
+
+.drive-nav__group {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+
+  & + & {
+    margin-top: 16px;
+  }
+
+  &--mobile-only {
+    @include desktop {
+      display: none;
+    }
+  }
+}
+
+.drive-nav-item {
+  --depth: 0;
+  position: relative;
+  display: flex;
+  height: var(--nav-item-height);
+  flex: none;
+  align-items: center;
+  border-radius: var(--shape-full);
+  color: var(--color-on-surface);
+  font: var(--type-body-medium);
+
+  &--active {
+    background: var(--color-selected);
+    color: var(--color-on-selected);
+    font-weight: 500;
+
+    .drive-nav-item__icon {
+      color: var(--color-on-selected);
+    }
+  }
+}
+
+.drive-nav-item__link {
+  @include reset-button;
+  @include state-layer;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px 0 calc(32px + var(--depth) * 16px);
+  border-radius: inherit;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+}
+
+.drive-nav-item__icon {
+  flex: none;
+  color: var(--color-on-surface-variant);
+}
+
+.drive-nav-item__label {
+  @include truncate;
+  min-width: 0;
+  flex: 1;
+}
+
+.drive-nav-item__toggle {
+  @include reset-button;
+  @include state-layer;
+  position: absolute;
+  top: 4px;
+  left: calc(6px + var(--depth) * 16px);
+  z-index: 1;
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--shape-full);
+  color: var(--color-on-surface-variant);
+  cursor: pointer;
+
+  .ui-icon {
+    transition: transform var(--motion-duration-short4) var(--ease-standard);
+  }
+
+  &[aria-expanded="true"] .ui-icon {
+    transform: rotate(90deg);
+  }
+}
+
+.drive-nav-tree {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.drive-nav-tree__empty {
+  height: 28px;
+  padding-left: calc(68px + var(--depth) * 16px);
+  color: var(--color-on-surface-muted);
+  font: var(--type-body-small);
+  line-height: 28px;
+}
+
+// Storage meter
+.drive-storage-meter {
+  padding: 8px 16px 0 32px;
+}
+
+.drive-storage-meter__bar {
+  margin-bottom: 8px;
+}
+
+.drive-storage-meter__text {
+  margin: 0;
+  color: var(--color-on-surface-variant);
+  font: var(--type-body-small);
+}
+
+// ---- Content frame ----------------------------------------------------------
+.drive-layout {
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  flex: 1;
+}
+
+.drive-main {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  margin: 0 var(--content-gap) var(--content-gap) 0;
+  overflow: hidden;
+  border-radius: var(--content-radius);
+  background: var(--color-surface);
+  color: var(--color-on-surface);
+
+  @include mobile {
+    margin: 0;
+    border-radius: var(--content-radius) var(--content-radius) 0 0;
+  }
+}
+
+// The screen inside the frame (Dataform / Medias root) scrolls itself.
+.drive-content {
+  min-width: 0;
+  height: 100%;
+  flex: 1;
+  padding: 16px 20px 24px;
+  overflow-y: auto;
+  color: var(--color-on-surface);
+  @include thin-scrollbar;
+
+  @media (max-width: 639px) {
+    padding: 12px 12px 88px;
+  }
+}
+
+.drive-content__inner {
+  min-width: 0;
+}
+
+// Right details panel: sibling of .drive-main, slides open.
+.drive-details-frame {
+  display: flex;
+  width: 0;
+  flex: none;
+  overflow: hidden;
+  transition: width var(--motion-duration-medium2) var(--ease-emphasized);
+
+  &--open {
+    width: var(--details-width);
+  }
+
+  @include mobile {
+    display: none;
+  }
+}
+
+.drive-details-frame__panel {
+  display: flex;
+  width: calc(var(--details-width) - var(--content-gap));
+  min-width: calc(var(--details-width) - var(--content-gap));
+  flex-direction: column;
+  margin: 0 var(--content-gap) var(--content-gap) 0;
+  overflow: hidden auto;
+  border-radius: var(--content-radius);
+  background: var(--color-surface);
+  color: var(--color-on-surface);
+  @include thin-scrollbar;
+}
+
+// Full-page loading state
+.homepage__spinner__wrapper {
+  position: fixed;
+  display: flex;
+  width: 100vw;
+  height: 100dvh;
+  align-items: center;
+  justify-content: center;
+}
+
+// Legacy spinner classes (now rendered by CircularProgress); kept for any
+// markup that still uses them directly.
+.spinner,
+.spinner-small {
+  border: 3px solid var(--color-divider);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+.spinner {
+  width: 48px;
+  height: 48px;
+}
+
+.spinner-small {
+  width: 20px;
+  height: 20px;
+}

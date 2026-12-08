@@ -1,31 +1,43 @@
 import { useParams } from "react-router-dom";
 import { createFolderAPI } from "../../api/foldersAPI";
-import { useClickOutOfBounds } from "../../hooks/utils";
 import { showCreateFolderPopup } from "../../popups/folder";
 import React, { RefObject, useEffect, useRef, useState } from "react";
 import { useUploader } from "../../hooks/files";
-import UploadFileIcon from "../../icons/UploadFileIcon";
-import CreateFolderIcon from "../../icons/CreateFolderIcon";
-import FolderUploadIcon from "../../icons/FolderUploadIcon";
 import Swal from "sweetalert2";
 import { useFolders } from "../../hooks/folders";
-import classNames from "classnames";
+import { Menu, MenuDivider, MenuItem } from "../ui/Menu";
+import { Placement } from "../ui/utils/position";
 
 interface AddNewDropdownProps {
-  closeDropdown: () => void;
+  /** Menu open state (controlled by the New button / FAB). */
   isDropdownOpen: boolean;
+  closeDropdown: () => void;
+  /** Element the menu attaches to. */
+  anchorEl: HTMLElement | null;
+  placement?: Placement;
+  /** Gap from the anchor; negative overlaps it (Drive's New menu covers the button). */
+  offset?: number;
+  initialFocus?: "menu" | "first";
 }
 
+/**
+ * The "New" menu: New folder / File upload / Folder upload. The hidden file
+ * inputs stay mounted while the menu is closed, because the browser's file
+ * picker reports its result after the menu has gone.
+ */
 const AddNewDropdown: React.FC<AddNewDropdownProps> = ({
   closeDropdown,
   isDropdownOpen,
+  anchorEl,
+  placement = "bottom-start",
+  offset,
+  initialFocus = "menu",
 }) => {
   const params = useParams();
   const { refetch: refetchFolders } = useFolders(false);
   const [supportsWebkitDirectory, setSupportsWebkitDirectory] = useState(false);
-  const { wrapperRef } = useClickOutOfBounds(closeDropdown, true);
-  const uploadRef: RefObject<HTMLInputElement> = useRef(null);
-  const uploadFolderRef: RefObject<HTMLInputElement> = useRef(null);
+  const uploadRef: RefObject<HTMLInputElement | null> = useRef(null);
+  const uploadFolderRef: RefObject<HTMLInputElement | null> = useRef(null);
   const { uploadFiles, uploadFolder } = useUploader();
 
   const createFolder = async () => {
@@ -103,68 +115,50 @@ const AddNewDropdown: React.FC<AddNewDropdownProps> = ({
   }, []);
 
   return (
-    <div
-      ref={wrapperRef}
-      className="absolute bottom-0 top-full w-full text-gray-500"
-      id="add-new-dropdown"
-    >
+    <>
       <input
         className="hidden"
         ref={uploadRef}
         type="file"
         multiple={true}
         onChange={handleUpload}
+        tabIndex={-1}
+        aria-hidden="true"
       />
       <input
         className="hidden"
         ref={uploadFolderRef}
         type="file"
-        // @ts-ignore
         webkitdirectory="true"
         onChange={handleFolderUpload}
+        tabIndex={-1}
+        aria-hidden="true"
       />
-      <ul
-        className={classNames("rounded-sm overflow-hidden shadow-lg animate", {
-          "h-0": !isDropdownOpen,
-          "h-[132px]": isDropdownOpen,
-        })}
+      <Menu
+        open={isDropdownOpen}
+        onClose={closeDropdown}
+        anchorEl={anchorEl}
+        placement={placement}
+        offset={offset}
+        initialFocus={initialFocus}
+        minWidth={280}
+        aria-label="New"
+        id="add-new-dropdown"
       >
-        <li>
-          <div>
-            <button
-              type="button"
-              className="flex w-full items-center justify-start px-5 py-3 no-underline overflow-hidden text-sm bg-white hover:bg-white-hover"
-              onClick={triggerFileUpload}
-            >
-              <UploadFileIcon className="w-4 h-4 mr-2.5 text-primary" />
-              <p className="text-sm">Upload Files</p>
-            </button>
-          </div>
-        </li>
-        <li>
-          <button
-            type="button"
-            className="flex w-full items-center justify-start px-5 py-3 no-underline overflow-hidden text-sm bg-white hover:bg-white-hover"
-            onClick={createFolder}
-          >
-            <CreateFolderIcon className="w-4 h-4 mr-2.5 text-primary" />
-            <p className="text-sm">Create Folder</p>
-          </button>
-        </li>
+        <MenuItem icon="new-folder" onSelect={createFolder}>
+          New folder
+        </MenuItem>
+        <MenuDivider />
+        <MenuItem icon="upload-file" onSelect={triggerFileUpload}>
+          File upload
+        </MenuItem>
         {supportsWebkitDirectory && (
-          <li>
-            <button
-              type="button"
-              className="flex w-full items-center justify-start px-5 py-3 no-underline overflow-hidden text-sm bg-white hover:bg-white-hover"
-              onClick={triggerFolderUpload}
-            >
-              <FolderUploadIcon className="w-4 h-4 mr-2.5 text-primary" />
-              <p className="text-sm">Upload Folder</p>
-            </button>
-          </li>
+          <MenuItem icon="upload-folder" onSelect={triggerFolderUpload}>
+            Folder upload
+          </MenuItem>
         )}
-      </ul>
-    </div>
+      </Menu>
+    </>
   );
 };
 

@@ -1,0 +1,461 @@
+// =============================================================================
+// Login, verify email, reset password, public download page, settings pages
+// Owner: pages agent
+// Only the owning agent edits this file. Use tokens from src/styles/theme.css
+// (var(--color-*), var(--shadow-elevation-*), var(--shape-*), var(--type-*))
+// and mixins from src/styles/_mixins.scss. Legacy --drive-* variables are
+// aliases of the tokens (see _shell.scss) and can be replaced as you go.
+// =============================================================================
+@use "../mixins" as *;
+
+.drive-settings-page {
+  overflow: hidden;
+}
+
+.drive-settings-layout {
+  display: flex;
+  width: 100%;
+  height: 100dvh;
+  padding-top: 64px;
+  background: var(--drive-chrome);
+}
+
+.drive-settings-sidebar {
+  position: relative;
+  z-index: 20;
+  width: 256px;
+  min-width: 256px;
+  height: 100%;
+  padding: 22px 16px;
+  border-right: 1px solid var(--drive-border-soft);
+  color: var(--drive-text);
+  background: var(--drive-chrome);
+  transition: transform 180ms ease;
+}
+
+.drive-settings-back {
+  display: inline-flex;
+  height: 40px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 20px;
+  color: var(--drive-muted);
+  background: transparent;
+  font-size: 14px;
+}
+
+.drive-settings-back:hover {
+  color: var(--drive-text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.drive-settings-back svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+
+.drive-settings-sidebar__heading {
+  padding: 24px 12px 18px;
+}
+
+.drive-settings-sidebar__heading h1,
+.drive-settings-section__header h2,
+.drive-settings-row__copy h3,
+.drive-settings-dialog h2,
+.drive-settings-sidebar__heading p,
+.drive-settings-section__header p,
+.drive-settings-row__copy p,
+.drive-settings-row__value,
+.drive-settings-dialog p {
+  margin: 0;
+}
+
+.drive-settings-sidebar__heading h1 {
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 32px;
+}
+
+.drive-settings-sidebar__heading p {
+  margin-top: 4px;
+  color: var(--drive-subtle);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.drive-settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.drive-settings-nav__item {
+  display: flex;
+  width: 100%;
+  height: 48px;
+  align-items: center;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 24px;
+  color: var(--drive-muted);
+  background: transparent;
+  font-size: 15px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.drive-settings-nav__item:hover {
+  color: var(--drive-text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.drive-settings-nav__item--active,
+.drive-settings-nav__item--active:hover {
+  color: var(--drive-accent-soft);
+  background: var(--drive-selected);
+}
+
+.drive-settings-main {
+  min-width: 0;
+  overflow-y: auto;
+  flex: 1;
+  padding: 34px clamp(24px, 5vw, 72px) 48px;
+  scrollbar-color: #5f6368 transparent;
+  scrollbar-width: thin;
+}
+
+.drive-settings-panel {
+  width: 100%;
+  max-width: 920px;
+  min-height: 460px;
+  padding: 36px 40px;
+  margin: 0 auto;
+  border: 1px solid var(--drive-border-soft);
+  border-radius: 24px;
+  background: var(--drive-surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+}
+
+.drive-settings-loading {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+}
+
+.drive-settings-mobile-bar {
+  display: none;
+  height: 64px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--drive-border-soft);
+  font-size: 20px;
+}
+
+.drive-settings-section__header {
+  padding-bottom: 24px;
+}
+
+.drive-settings-section__header h2 {
+  color: var(--drive-text);
+  font-size: 28px;
+  font-weight: 400;
+  line-height: 36px;
+}
+
+.drive-settings-section__header p {
+  margin-top: 6px;
+  color: var(--drive-subtle);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.drive-settings-group {
+  overflow: hidden;
+  border: 1px solid var(--drive-border);
+  border-radius: 16px;
+  background: var(--drive-card);
+}
+
+.drive-settings-row {
+  display: flex;
+  min-height: 88px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+  padding: 18px 20px;
+}
+
+.drive-settings-row + .drive-settings-row {
+  border-top: 1px solid var(--drive-border-soft);
+}
+
+.drive-settings-row__copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.drive-settings-row__copy h3 {
+  color: var(--drive-text);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.drive-settings-row__copy p {
+  margin-top: 3px;
+  color: var(--drive-subtle);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.drive-settings-row__value {
+  max-width: 48%;
+  overflow: hidden;
+  color: var(--drive-muted);
+  font-size: 14px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drive-settings-action {
+  min-height: 40px;
+  flex: 0 0 auto;
+  padding: 0 18px;
+  border: 1px solid #8e918f;
+  border-radius: 20px;
+  color: var(--drive-accent);
+  background: transparent;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.drive-settings-action:hover {
+  border-color: var(--drive-accent);
+  background: rgba(168, 199, 250, 0.08);
+}
+
+.drive-settings-action--danger {
+  color: #f2b8b5;
+}
+
+.drive-settings-action--danger:hover {
+  border-color: #f2b8b5;
+  background: rgba(242, 184, 181, 0.08);
+}
+
+.drive-settings-select {
+  width: 164px;
+  height: 40px;
+  flex: 0 0 164px;
+  padding: 0 12px;
+  border: 1px solid #8e918f;
+  border-radius: 8px;
+  color: var(--drive-text);
+  background: var(--drive-surface);
+  font-size: 14px;
+}
+
+.drive-settings-select:hover {
+  border-color: var(--drive-accent);
+}
+
+.drive-settings-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.drive-settings-dialog {
+  width: 100%;
+  max-width: 480px;
+  overflow: hidden;
+  border: 1px solid var(--drive-border);
+  border-radius: 20px;
+  color: var(--drive-text);
+  background: var(--drive-card);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.48);
+}
+
+.drive-settings-dialog__header {
+  position: relative;
+  padding: 24px 64px 20px 24px;
+  border-bottom: 1px solid var(--drive-border-soft);
+}
+
+.drive-settings-dialog__header h2 {
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 30px;
+}
+
+.drive-settings-dialog__header p {
+  margin-top: 4px;
+  color: var(--drive-subtle);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.drive-settings-dialog__close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  width: 40px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  border: 0;
+  border-radius: 50%;
+  color: var(--drive-muted);
+  background: transparent;
+}
+
+.drive-settings-dialog__close:hover {
+  color: var(--drive-text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.drive-settings-dialog__close svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+
+.drive-settings-dialog__form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+}
+
+.drive-settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: var(--drive-muted);
+  font-size: 13px;
+}
+
+.drive-settings-field__input {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid #8e918f;
+  border-radius: 8px;
+  color: var(--drive-text);
+  background: var(--drive-surface);
+}
+
+.drive-settings-field__input:focus {
+  border-color: var(--drive-focus);
+}
+
+.drive-settings-field__error {
+  color: #f2b8b5;
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.drive-settings-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.drive-settings-dialog__secondary,
+.drive-settings-dialog__primary {
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 20px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.drive-settings-dialog__secondary {
+  border: 1px solid #8e918f;
+  color: var(--drive-accent);
+  background: transparent;
+}
+
+.drive-settings-dialog__primary {
+  border: 1px solid var(--drive-accent-soft);
+  color: #062e3f;
+  background: var(--drive-accent-soft);
+}
+
+.drive-settings-dialog__primary--disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+@media (max-width: 639px) {
+  .drive-settings-mobile-bar {
+    display: flex;
+  }
+
+  .drive-settings-layout {
+    padding-top: 0;
+  }
+
+  .drive-settings-sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: min(84vw, 288px);
+    min-width: 0;
+    height: 100dvh;
+    box-shadow: 12px 0 36px rgba(0, 0, 0, 0.5);
+  }
+
+  .drive-settings-sidebar--closed {
+    transform: translateX(-105%);
+  }
+
+  .drive-settings-sidebar--open {
+    transform: translateX(0);
+  }
+
+  .drive-settings-main {
+    padding: 0 12px 28px;
+  }
+
+  .drive-settings-panel {
+    min-height: 0;
+    padding: 24px 16px;
+    border-radius: 16px;
+  }
+
+  .drive-settings-row {
+    min-height: 0;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 14px;
+    padding: 18px;
+  }
+
+  .drive-settings-row__value {
+    max-width: 100%;
+    text-align: left;
+  }
+
+  .drive-settings-action,
+  .drive-settings-select {
+    width: 100%;
+    flex-basis: auto;
+  }
+}
+

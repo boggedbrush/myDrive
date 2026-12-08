@@ -78,7 +78,7 @@ const PublicDownloadPage = () => {
 
   return (
     <div>
-      <div className="flex justify-center items-center w-screen dynamic-height bg-black bg-opacity-90">
+      <div className="flex justify-center items-center w-screen dynamic-height bg-black/90">
         <div
           className="absolute top-5 flex justify-between w-full"
           id="actions-wrapper"

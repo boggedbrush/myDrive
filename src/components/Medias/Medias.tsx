@@ -10,7 +10,7 @@ import Spinner from "../Spinner/Spinner";
 import { removeNavigationMap } from "../../reducers/selected";
 
 const Medias = memo(
-  ({ scrollDivRef }: { scrollDivRef: React.RefObject<HTMLDivElement> }) => {
+  ({ scrollDivRef }: { scrollDivRef: React.RefObject<HTMLDivElement | null> }) => {
     const {
       data: files,
       fetchNextPage: filesFetchNextPage,

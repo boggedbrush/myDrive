@@ -1,0 +1,491 @@
+// =============================================================================
+// File/folder list and grid, breadcrumbs (parent bar), quick access, toolbar, page headings, trash notice
+// Owner: file browser agent
+// Only the owning agent edits this file. Use tokens from src/styles/theme.css
+// (var(--color-*), var(--shadow-elevation-*), var(--shape-*), var(--type-*))
+// and mixins from src/styles/_mixins.scss. Legacy --drive-* variables are
+// aliases of the tokens (see _shell.scss) and can be replaced as you go.
+// =============================================================================
+@use "../mixins" as *;
+
+.drive-welcome {
+  display: flex;
+  min-height: 40px;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding-right: 6px;
+  margin-left: -1px;
+}
+
+.drive-welcome h1 {
+  margin: 0;
+  color: var(--drive-text);
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 32px;
+  letter-spacing: -0.25px;
+}
+
+.drive-welcome span {
+  display: flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--drive-muted);
+}
+
+.drive-welcome span:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.drive-welcome svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+
+.drive-section {
+  margin-top: 24px;
+}
+
+.drive-folders {
+  margin-top: 13px;
+}
+
+.drive-folders .drive-section__heading {
+  margin-bottom: 7px;
+}
+
+.drive-suggested-files {
+  margin-top: 26px;
+}
+
+.drive-suggested-files .drive-section__heading {
+  margin-bottom: 10px;
+}
+
+.drive-section__heading {
+  min-height: 32px;
+  margin-bottom: 8px;
+  padding: 0 1px;
+}
+
+.drive-section__heading h2 {
+  margin: 0;
+  color: var(--drive-text);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+}
+
+.drive-section__label {
+  display: flex;
+  height: 32px;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  color: var(--drive-text);
+  background: transparent;
+}
+
+.drive-section__label > svg {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  fill: currentColor;
+}
+
+button.drive-section__label:hover h2 {
+  color: var(--drive-accent-soft);
+}
+
+.drive-section__toggle {
+  display: flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  padding: 7px;
+  border: 0;
+  border-radius: 50%;
+  color: var(--drive-muted);
+  background: transparent;
+}
+
+.drive-section__toggle:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.drive-section__toggle svg {
+  width: 18px;
+  height: 18px;
+}
+
+.drive-folder-grid,
+.drive-card-grid {
+  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+  gap: 17px;
+}
+
+.drive-folder-card {
+  display: flex;
+  height: 56px;
+  min-width: 0;
+  align-items: center;
+  padding: 0 8px 0 12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: var(--drive-text);
+  background: var(--drive-card);
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.drive-folder-card:hover {
+  background: var(--drive-card-hover);
+}
+
+.drive-folder-card--selected {
+  border-color: var(--drive-accent);
+  background: #203142;
+}
+
+.drive-folder-card__icon {
+  display: flex;
+  width: 34px;
+  align-items: center;
+  justify-content: flex-start;
+  color: var(--drive-muted);
+}
+
+.drive-folder-card__icon svg {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+}
+
+.drive-folder-card__body {
+  min-width: 0;
+  flex: 1;
+}
+
+.drive-folder-card__body p {
+  margin: 0;
+  overflow: hidden;
+  color: var(--drive-text);
+  font-size: 14px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drive-folder-card__body span {
+  display: block;
+  margin-top: 1px;
+  color: var(--drive-subtle);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.drive-card-action {
+  display: flex;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  align-items: center;
+  justify-content: center;
+  padding: 7px;
+  border: 0;
+  border-radius: 50%;
+  color: var(--drive-muted);
+  background: transparent;
+}
+
+.drive-card-action:hover {
+  color: var(--drive-text);
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.drive-card-action svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+
+
+.drive-file-card {
+  display: flex;
+  height: 257px;
+  min-width: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: var(--drive-text);
+  background: var(--drive-card);
+  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.drive-file-card:hover {
+  background: var(--drive-card-hover);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.24);
+}
+
+.drive-file-card--selected {
+  border-color: var(--drive-accent);
+  background: #203142;
+}
+
+.drive-file-card__header {
+  display: flex;
+  height: 47px;
+  min-height: 47px;
+  align-items: center;
+  gap: 9px;
+  padding: 0 8px 0 12px;
+}
+
+.drive-file-card__header > p {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  flex: 1;
+  color: var(--drive-text);
+  font-size: 14px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drive-file-card__type {
+  display: flex;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+  color: #fff;
+  font-size: 7px;
+  font-weight: 700;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.drive-file-card__preview {
+  position: relative;
+  display: flex;
+  height: 161px;
+  min-height: 161px;
+  margin: 0 8px;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--drive-surface);
+}
+
+.drive-file-card__thumbnail {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+}
+
+.drive-file-card__thumbnail > img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.drive-file-card__play {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.drive-file-card__play svg {
+  width: 46px;
+  height: 46px;
+}
+
+.drive-document-preview {
+  position: relative;
+  display: flex;
+  width: 88px;
+  height: 100px;
+  align-items: center;
+  justify-content: center;
+}
+
+.drive-document-preview svg {
+  width: 88px;
+  height: 88px;
+  filter: saturate(0.82) brightness(0.92);
+}
+
+.drive-document-preview span {
+  position: absolute;
+  max-width: 54px;
+  overflow: hidden;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.drive-file-card__footer {
+  display: flex;
+  min-height: 47px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  color: var(--drive-subtle);
+}
+
+.drive-file-card__footer svg {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  fill: currentColor;
+}
+
+.drive-file-card__footer p {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drive-sort {
+  color: var(--drive-muted);
+}
+
+.drive-sort__direction {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  border: 0;
+  color: inherit;
+  background: transparent;
+}
+
+.drive-sort select,
+.drive-media-content select {
+  border: 0;
+  color: var(--drive-muted);
+  background: transparent;
+}
+
+.drive-view-switch {
+  display: flex;
+  height: 32px;
+  overflow: hidden;
+  border: 1px solid #8e918f;
+  border-radius: 18px;
+}
+
+.drive-view-switch button {
+  display: flex;
+  width: 48px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  color: var(--drive-muted);
+  background: transparent;
+}
+
+.drive-view-switch button + button {
+  border-left: 1px solid #8e918f;
+}
+
+.drive-view-switch button:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.drive-view-switch .drive-view-switch__button--active {
+  color: var(--drive-accent-soft);
+  background: var(--drive-selected);
+}
+
+.drive-file-table {
+  border-collapse: collapse;
+  color: var(--drive-text);
+}
+
+.drive-file-table thead p {
+  color: var(--drive-muted) !important;
+}
+
+.drive-file-row {
+  border-top: 1px solid var(--drive-border-soft);
+  border-bottom: 1px solid var(--drive-border-soft);
+  color: var(--drive-text);
+  background: transparent;
+}
+
+.drive-file-row:hover {
+  background: var(--drive-card-hover);
+}
+
+.drive-file-row--selected {
+  color: var(--drive-accent-soft);
+  background: var(--drive-selected);
+}
+
+
+.drive-alert {
+  border: 1px solid #36526f;
+  color: var(--drive-accent-soft);
+  background: #1d3447;
+}
+
+.drive-parent-bar > div {
+  border-color: var(--drive-border) !important;
+  color: var(--drive-text);
+  background: var(--drive-card);
+}
+
+.drive-parent-bar p,
+.drive-parent-bar a,
+.drive-parent-bar svg {
+  color: var(--drive-text) !important;
+}
+
+
+@media (max-width: 639px) {
+  .drive-welcome h1 {
+    font-size: 22px;
+  }
+
+  .drive-folder-grid,
+  .drive-card-grid {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 10px;
+  }
+
+  .drive-file-card {
+    height: 224px;
+  }
+
+  .drive-file-card__preview {
+    height: 128px;
+    min-height: 128px;
+  }
+}

@@ -10,7 +10,7 @@ import Swal from "sweetalert2";
 import SettingsGeneralSection from "./SettingsGeneralSection";
 import { useClickOutOfBounds } from "../../hooks/utils";
 import MenuIcon from "../../icons/MenuIcon";
-import { ToastContainer } from "react-toastify";
+import { SnackbarContainer } from "../ui/Snackbar";
 import { toast } from "react-toastify";
 
 const SettingsPage = () => {
@@ -143,7 +143,7 @@ const SettingsPage = () => {
           )}
         </main>
       </div>
-      <ToastContainer position="bottom-left" pauseOnFocusLoss={false} />
+      <SnackbarContainer />
     </div>
   );
 };

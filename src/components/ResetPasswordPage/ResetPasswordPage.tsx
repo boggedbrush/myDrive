@@ -68,7 +68,7 @@ const ResetPasswordPage = () => {
           <div className="absolute -top-10 left-0 right-0 flex justify-center items-center">
             <div className="flex items-center justify-center rounded-full bg-white p-3 shadow-md">
               {!loadingLogin && (
-                <img src="/images/icon.png" alt="logo" className="w-[45px]" />
+                <img src="/images/logo-mark.svg" alt="myDrive" className="w-[45px]" />
               )}
               {loadingLogin && <Spinner />}
             </div>
@@ -81,14 +81,14 @@ const ResetPasswordPage = () => {
             <input
               type="password"
               placeholder="Password"
-              className="w-full h-[48px] pl-[12px] pr-[70px] text-black border border-[#637381] rounded-[5px] outline-none text-[15px] mt-4"
+              className="w-full h-[48px] pl-[12px] pr-[70px] text-black border border-[#637381] rounded-[5px] outline-hidden text-[15px] mt-4"
               onChange={(e) => setPassword(e.target.value)}
               value={password}
             />
             <input
               type="password"
               placeholder="Verify Password"
-              className="w-full h-[48px] pl-[12px] pr-[12px] text-black border border-[#637381] rounded-[5px] outline-none text-[15px] mt-4"
+              className="w-full h-[48px] pl-[12px] pr-[12px] text-black border border-[#637381] rounded-[5px] outline-hidden text-[15px] mt-4"
               onChange={(e) => setVerifyPassword(e.target.value)}
               value={verifyPassword}
             />
