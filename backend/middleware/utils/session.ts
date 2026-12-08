@@ -17,10 +17,14 @@ import User from "../../models/user-model";
  * accepted until user.tokensValidAfter, which logout-all, password change
  * and reset set.
  *
- * Refresh tokens are single-use: refreshing marks the presented entry
- * rotatedAt. The frontend may refresh from several requests at once, so a
- * rotated token is still accepted for ROTATION_GRACE_MS; presenting it
- * after that is treated as theft and ends the whole session.
+ * Refresh tokens are single-use, and a session is one chain of them:
+ * refreshing marks the presented entry rotatedAt and supersedes (marks
+ * rotatedAt) every other unused entry of the session, so the new entry is
+ * the session's only unused one. The frontend may refresh from several
+ * requests at once, so a rotated or superseded token is still accepted for
+ * ROTATION_GRACE_MS (and supersedes in turn). Presenting it after that is
+ * treated as theft and ends the whole session, and so is presenting a
+ * token of the session whose entry has been pruned (see authRefresh).
  */
 
 export const ROTATION_GRACE_MS = 60 * 1000;
@@ -29,6 +33,7 @@ export type AccessTokenPayload = {
   iv: Buffer;
   sid?: string;
   iat?: number;
+  exp?: number;
   user: {
     _id: string;
     email: string;
@@ -72,9 +77,11 @@ export const revokeSession = async (
 };
 
 /**
- * Marks a refresh entry as used (and gives a pre-session entry its sid),
- * and drops entries of the session that were rotated before the grace
- * period, so the list stays short.
+ * Marks the presented refresh entry as used (and gives a pre-session entry
+ * its sid), supersedes the other unused entries of the session, and drops
+ * entries of the session that were rotated before the grace period, so the
+ * list stays short. Returns false if the presented entry no longer exists
+ * (the session ended meanwhile); then no new token may be issued.
  */
 export const rotateRefreshEntry = async (
   userID: mongoose.Types.ObjectId | string,
@@ -82,15 +89,19 @@ export const rotateRefreshEntry = async (
   sid: string
 ) => {
   const now = Date.now();
-  await User.updateOne(
+  const result = await User.updateOne(
+    { _id: userID, "tokens.token": encryptedToken },
+    { $set: { "tokens.$[live].rotatedAt": now, "tokens.$[live].sid": sid } },
     {
-      _id: userID,
-      tokens: {
-        $elemMatch: { token: encryptedToken, rotatedAt: { $exists: false } },
-      },
-    },
-    { $set: { "tokens.$.rotatedAt": now, "tokens.$.sid": sid } }
+      arrayFilters: [
+        {
+          "live.rotatedAt": { $exists: false },
+          $or: [{ "live.token": encryptedToken }, { "live.sid": sid }],
+        },
+      ],
+    }
   );
+  if (result.matchedCount === 0) return false;
   await User.updateOne(
     { _id: userID },
     {
@@ -99,4 +110,5 @@ export const rotateRefreshEntry = async (
       },
     }
   );
+  return true;
 };

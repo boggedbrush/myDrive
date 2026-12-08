@@ -1,10 +1,11 @@
-import axios from "../axiosInterceptor";
+import axios, { refreshTokens } from "../axiosInterceptor";
 
 // GET
 
+// Refreshing goes through the interceptor's shared refresh, so that it
+// never runs twice at once with the same (single-use) refresh token.
 export const getUserToken = async () => {
-  const response = await axios.post("/user-service/get-token");
-  return response.data;
+  await refreshTokens();
 };
 
 export const getUserAPI = async () => {
@@ -45,13 +46,8 @@ export const logoutAllAPI = async () => {
   return response.data;
 };
 
-export const getAccessToken = async (uuid: string) => {
-  const response = await axios.post("/user-service/get-token", undefined, {
-    headers: {
-      uuid,
-    },
-  });
-  return response.data;
+export const getAccessToken = async () => {
+  await refreshTokens();
 };
 
 // PATCH

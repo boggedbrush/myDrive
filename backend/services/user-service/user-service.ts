@@ -12,6 +12,7 @@ import ForbiddenError from "../../utils/ForbiddenError";
 import ConflictError from "../../utils/ConflictError";
 import NotAuthorizedError from "../../utils/NotAuthorizedError";
 import { revokeSession } from "../../middleware/utils/session";
+import { wrapDataKey } from "../../utils/userKeyWrap";
 
 type UserDataType = {
   email: string;
@@ -154,27 +155,69 @@ class UserService {
 
     if (!user) throw new NotAuthorizedError("User information is incorrect");
 
-    const date = new Date();
-
     const isMatch = await bcrypt.compare(oldPassword, user.password);
 
     if (!isMatch) throw new NotAuthorizedError("User information is incorrect");
 
-    const encryptionKey = user.getEncryptionKey();
+    const now = Date.now();
+    await this.replacePassword(user, newPassword, {
+      passwordLastModified: now,
+      tokensValidAfter: now,
+    });
 
-    user.password = newPassword;
+    const updated = await User.findById(userID);
+    if (!updated) throw new NotAuthorizedError("User information is incorrect");
 
-    user.tokens = [];
-    user.tempTokens = [];
-    user.passwordLastModified = date.getTime();
-    user.tokensValidAfter = date.getTime();
-
-    await user.save();
-    await user.changeEncryptionKey(encryptionKey!);
-
-    const { accessToken, refreshToken } = await user.generateAuthToken(uuid);
+    const { accessToken, refreshToken } = await updated.generateAuthToken(uuid);
 
     return { accessToken, refreshToken };
+  };
+
+  /**
+   * Sets a new password and rewraps the user's data key for it in one
+   * conditional write, so a failure or a concurrent change cannot leave a
+   * password whose hash does not unwrap the stored key: the write applies
+   * only if the password hash and wrapped key are still the ones read
+   * (and `extraFilter`, e.g. the reset token), else 409. The new password
+   * is trimmed, validated and hashed exactly as saving the user does, and
+   * the data key itself is unchanged. Every session is ended.
+   */
+  private replacePassword = async (
+    user: UserInterface,
+    newPassword: string,
+    set: Record<string, unknown>,
+    unset: Record<string, 1> = {},
+    extraFilter: Record<string, unknown> = {}
+  ) => {
+    const oldHash = user.password;
+    const oldPrivateKey = user.privateKey;
+    const dataKey = user.getEncryptionKey();
+    if (!dataKey) throw new InternalServerError("Could not read the user key");
+
+    // The schema's setter trims; its validator checks the length.
+    user.password = newPassword;
+    await user.validate(["password"]);
+    const newHash = await bcrypt.hash(user.password, 8);
+
+    const { privateKey, publicKey } = wrapDataKey(newHash, dataKey, env.key!);
+
+    const result = await User.updateOne(
+      { _id: user._id, password: oldHash, privateKey: oldPrivateKey, ...extraFilter },
+      {
+        $set: {
+          ...set,
+          password: newHash,
+          privateKey,
+          publicKey,
+          tokens: [],
+          tempTokens: [],
+        },
+        ...(Object.keys(unset).length ? { $unset: unset } : {}),
+      }
+    );
+    if (result.matchedCount === 0) {
+      throw new ConflictError("The account was changed at the same time");
+    }
   };
 
   getUserDetailed = async (userID: string) => {
@@ -247,19 +290,31 @@ class UserService {
     }
   };
 
+  /**
+   * Answers at once, the same way whether or not an account uses the
+   * address: looking the account up, saving the reset token and sending
+   * the mail happen after the answer (errors are logged), so the time the
+   * answer takes does not tell either.
+   */
   sendPasswordReset = async (email: string) => {
     if (env.emailVerification !== "true") {
       throw new ForbiddenError("Email Verification Not Enabled");
     }
 
+    this.mailPasswordReset(String(email)).catch((e) =>
+      console.log("Could not send a password reset mail", e)
+    );
+  };
+
+  private mailPasswordReset = async (email: string) => {
     const user = await User.findOne({ email });
 
-    // The same answer whether or not an account uses this address.
     if (!user) return;
 
     const passwordResetToken = await user.generatePasswordResetToken();
 
-    await sendPasswordResetEmail(user, passwordResetToken!);
+    const sent = await sendPasswordResetEmail(user, passwordResetToken!);
+    if (!sent) console.log("Could not send a password reset mail");
   };
 
   resetPassword = async (newPassword: string, verifyToken: string) => {
@@ -270,17 +325,14 @@ class UserService {
 
     if (!matches) throw new ForbiddenError("Reset Password Token Do Not Match");
 
-    const encryptionKey = user.getEncryptionKey();
-
-    user.password = newPassword;
-
-    user.tokens = [];
-    user.tempTokens = [];
-    user.passwordResetToken = undefined;
-    user.tokensValidAfter = Date.now();
-
-    await user.save();
-    await user.changeEncryptionKey(encryptionKey!);
+    // The reset link is used up by the same write.
+    await this.replacePassword(
+      user,
+      newPassword,
+      { tokensValidAfter: Date.now() },
+      { passwordResetToken: 1 },
+      { passwordResetToken: user.passwordResetToken }
+    );
   };
 }
 

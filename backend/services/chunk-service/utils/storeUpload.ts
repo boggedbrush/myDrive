@@ -8,6 +8,7 @@ import { getStorageActions } from "../actions/helper-actions";
 import { createGenericParams } from "./storageHelper";
 import { getFSStoragePath } from "../../../utils/getFSStoragePath";
 import getFileSize from "./getFileSize";
+import { writeSettled } from "../actions/S3-actions";
 
 const storageActions = getStorageActions();
 
@@ -32,20 +33,6 @@ export const removeStoredBlob = async (
     console.log("Could not remove stored blob", e);
   }
 };
-
-const waitForClose = (stream: NodeJS.WritableStream) =>
-  new Promise<void>((resolve) => {
-    const writable = stream as NodeJS.WritableStream & {
-      closed?: boolean;
-      destroy?: (e?: Error) => void;
-    };
-    if (writable.closed) return resolve();
-    const timer = setTimeout(resolve, 5000);
-    writable.once("close", () => {
-      clearTimeout(timer);
-      resolve();
-    });
-  });
 
 /**
  * Encrypts an incoming upload stream into storage (the stored format is
@@ -101,7 +88,10 @@ export const storeEncryptedUpload = (
       counter.destroy();
       cipher.destroy();
       writeStream.destroy();
-      await waitForClose(writeStream);
+      // Remove the blob only once storage is done with it: an S3 upload
+      // that had already received every byte may still complete, and its
+      // object must not appear after the removal.
+      await writeSettled(writeStream, emitter);
       await removeStoredBlob(metadata);
       reject(e);
     };

@@ -12,6 +12,7 @@ const decodeQuotedPrintable = (text) =>
 
 const startSmtpStub = async () => {
   const messages = [];
+  const stub = { delayMs: 0 };
   const server = new SMTPServer({
     disabledCommands: ["STARTTLS"],
     allowInsecureAuth: true,
@@ -29,23 +30,29 @@ const startSmtpStub = async () => {
         const body = /quoted-printable/i.test(headers)
           ? decodeQuotedPrintable(raw.slice(split + 4))
           : raw.slice(split + 4);
-        messages.push({
-          from: session.envelope.mailFrom.address,
-          to: session.envelope.rcptTo.map((r) => r.address),
-          user: session.user,
-          subject: (headers.match(/^Subject: (.*)$/m) || [])[1],
-          body,
-        });
-        callback();
+        const accept = () => {
+          messages.push({
+            from: session.envelope.mailFrom.address,
+            to: session.envelope.rcptTo.map((r) => r.address),
+            user: session.user,
+            subject: (headers.match(/^Subject: (.*)$/m) || [])[1],
+            body,
+          });
+          callback();
+        };
+        // A slow mail server: delivery takes stub.delayMs.
+        if (stub.delayMs > 0) setTimeout(accept, stub.delayMs);
+        else accept();
       });
     },
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return {
+  Object.assign(stub, {
     port: server.server.address().port,
     messages,
     close: () => new Promise((resolve) => server.close(resolve)),
-  };
+  });
+  return stub;
 };
 
 module.exports = { startSmtpStub };

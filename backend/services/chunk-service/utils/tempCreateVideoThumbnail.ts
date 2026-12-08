@@ -9,7 +9,7 @@ import env from "../../../enviroment/env";
 import { ObjectId } from "mongodb";
 import File from "../../../models/file-model";
 import ffmpeg from "fluent-ffmpeg";
-import { S3Actions } from "../actions/S3-actions";
+import { writeSettled } from "../actions/S3-actions";
 import { FilesystemActions } from "../actions/file-system-actions";
 import { createGenericParams } from "./storageHelper";
 import { getStorageActions } from "../actions/helper-actions";
@@ -58,6 +58,40 @@ const tempCreateVideoThumbnail = (
       thumbnailIV
     );
 
+    let failed = false;
+
+    // Any failure: stop every stream, remove the thumbnail blob once
+    // storage is done with it and the temp file, and answer with the file
+    // as it is.
+    const fail = async (e: unknown) => {
+      if (failed) return;
+      failed = true;
+      console.log("temp video thumbnail error", e);
+      (readStream as unknown as { destroy?: () => void }).destroy?.();
+      tempWriteStream.destroy();
+      writeStream.destroy?.();
+      await writeSettled(writeStream, emitter);
+      try {
+        await storageActions.removeChunks(
+          createGenericParams({
+            filePath: getFSStoragePath() + thumbnailFilename,
+            Key: thumbnailFilename,
+          })
+        );
+      } catch (removeError) {
+        console.log("error removing chunks", removeError);
+      }
+      await attemptToRemoveTempDirectory();
+      resolve(file);
+    };
+
+    readStream.on("error", fail);
+    decipher.on("error", fail);
+    tempWriteStream.on("error", fail);
+    thumbnailCipher.on("error", fail);
+    writeStream.on("error", fail);
+    emitter?.on("error", fail);
+
     const decryptedReadStream = readStream.pipe(decipher);
 
     decryptedReadStream.pipe(tempWriteStream, { end: true });
@@ -69,6 +103,7 @@ const tempCreateVideoThumbnail = (
     }
 
     const handleFinish = async () => {
+      if (failed) return;
       try {
         const thumbnailModel = new Thumbnail({
           name: filename,
@@ -129,10 +164,8 @@ const tempCreateVideoThumbnail = (
             await handleFinish();
           }
         })
-        .on("error", (err, _, stderr) => {
-          console.log("error", err, stderr);
-          attemptToRemoveTempDirectory();
-          resolve(file);
+        .on("error", (err) => {
+          fail(err);
         })
         .pipe(thumbnailCipher)
         .pipe(writeStream, { end: true });

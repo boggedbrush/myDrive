@@ -65,6 +65,10 @@ const fileSchema = new mongoose.Schema({
       trashedAt: Date,
       trashedWith: String,
       processingFile: Boolean,
+      // Set while the file is being deleted for good (a claim id, see
+      // StorageService in chunk-service.ts): it can no longer be restored,
+      // and its row goes once its blobs are gone.
+      deleting: String,
     },
     required: true,
   },
@@ -88,6 +92,7 @@ export interface FileMetadateInterface {
   trashedAt?: Date;
   trashedWith?: string;
   processingFile?: boolean;
+  deleting?: string;
 }
 
 export interface FileInterface
@@ -118,6 +123,7 @@ fileSchema.set("toJSON", {
       delete ret.metadata.filePath;
       delete ret.metadata.s3ID;
       delete ret.metadata.IV;
+      delete ret.metadata.deleting;
     }
     return ret;
   },

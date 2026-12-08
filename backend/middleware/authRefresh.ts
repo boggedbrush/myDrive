@@ -72,7 +72,13 @@ const authRefresh = async (
       (token: { token: string }) => token.token === encryptedToken
     );
 
-    if (!entry) throw new Error("Refresh Token Not Found");
+    if (!entry) {
+      // A token of a session whose entry is gone: either the session ended
+      // (then this changes nothing), or the entry was rotated long ago and
+      // pruned, so this is a reused token like the one below.
+      if (decoded.sid) await revokeSession(user._id, decoded.sid);
+      throw new Error("Refresh Token Not Found");
+    }
 
     // Already exchanged for a new token: accepted for a short while (the
     // web app can refresh from several requests at once), after that a

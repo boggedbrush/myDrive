@@ -189,11 +189,21 @@ class DbUtil {
     return file;
   };
 
+  /**
+   * Removes a one-time link; with `token`, only if the file still has that
+   * link (not a newer one made since).
+   */
   removeOneTimePublicLink = async (
-    fileID: string | mongoose.Types.ObjectId
+    fileID: string | mongoose.Types.ObjectId,
+    token?: string
   ) => {
     const file = await File.findOneAndUpdate(
-      { _id: new ObjectId(fileID) },
+      {
+        _id: new ObjectId(fileID),
+        ...(token === undefined
+          ? {}
+          : { "metadata.link": token, "metadata.linkType": "one" }),
+      },
       {
         $unset: { "metadata.linkType": "", "metadata.link": "" },
       }
@@ -266,7 +276,12 @@ class DbUtil {
     parentList: string
   ) => {
     const file = await File.findOneAndUpdate(
-      { _id: new ObjectId(fileID), "metadata.owner": userID },
+      {
+        _id: new ObjectId(fileID),
+        "metadata.owner": userID,
+        // Not once it is being deleted for good.
+        "metadata.deleting": null,
+      },
       {
         $set: {
           "metadata.trashed": null,
@@ -316,6 +331,7 @@ class DbUtil {
       "metadata.owner": userID,
       "metadata.parentList": { $regex: parentListElementRegex([folderID]) },
       "metadata.trashed": true,
+      "metadata.deleting": null,
       ...(legacy
         ? { "metadata.trashedAt": null }
         : { "metadata.trashedWith": operationID }),
@@ -381,7 +397,66 @@ class DbUtil {
     return file;
   };
 
+  /**
+   * Claims files for deletion: marks those of the given ids that are still
+   * in the given trash state (trashed or not) with claimID, so that from now
+   * on they cannot be restored (getClaimed lists them).
+   */
+  claimForDeletion = async (
+    userID: string,
+    fileIDs: string[],
+    claimID: string,
+    trashed: boolean
+  ) => {
+    if (!fileIDs.length) return;
+    await File.updateMany(
+      {
+        "metadata.owner": userID,
+        _id: { $in: fileIDs.map((id) => new ObjectId(id)) },
+        "metadata.trashed": trashed ? true : { $ne: true },
+      },
+      { $set: { "metadata.deleting": claimID } }
+    );
+  };
+
+  getClaimed = async (userID: string, claimID: string) => {
+    return File.find({ "metadata.owner": userID, "metadata.deleting": claimID });
+  };
+
+  getClaimedIDs = async (userID: string, claimID: string) => {
+    const rows = await File.find(
+      { "metadata.owner": userID, "metadata.deleting": claimID },
+      { _id: 1 }
+    ).lean();
+    return rows.map((row) => row._id.toString());
+  };
+
+  /** Gives up claims of claimID (on the given files, or on all of them). */
+  releaseClaims = async (
+    userID: string,
+    claimID: string,
+    fileIDs?: string[]
+  ) => {
+    await File.updateMany(
+      {
+        "metadata.owner": userID,
+        "metadata.deleting": claimID,
+        ...(fileIDs ? { _id: { $in: fileIDs.map((id) => new ObjectId(id)) } } : {}),
+      },
+      { $unset: { "metadata.deleting": "" } }
+    );
+  };
+
   // DELETE
+
+  /** Removes the row of a file claimed with claimID (if still claimed). */
+  deleteClaimedFile = async (fileID: string, userID: string, claimID: string) => {
+    return File.deleteOne({
+      _id: new ObjectId(fileID),
+      "metadata.owner": userID,
+      "metadata.deleting": claimID,
+    });
+  };
 
   deleteFile = async (fileID: string, userID: string) => {
     const result = await File.deleteOne({

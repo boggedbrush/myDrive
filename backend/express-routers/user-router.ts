@@ -7,6 +7,9 @@ import {
   changePasswordValidationRules,
   createAccountValidationRules,
   loginAccountValidationRules,
+  resetPasswordValidationRules,
+  sendPasswordResetValidationRules,
+  verifyEmailValidationRules,
 } from "../middleware/user/user-middleware";
 import {
   createAccountLimiter,
@@ -71,18 +74,21 @@ router.patch(
 router.patch(
   "/user-service/verify-email",
   emailLimiter,
+  verifyEmailValidationRules,
   userController.verifyEmail
 );
 
 router.patch(
   "/user-service/reset-password",
   emailLimiter,
+  resetPasswordValidationRules,
   userController.resetPassword
 );
 
 router.patch(
   "/user-service/send-password-reset",
   emailLimiter,
+  sendPasswordResetValidationRules,
   userController.sendPasswordReset
 );
 

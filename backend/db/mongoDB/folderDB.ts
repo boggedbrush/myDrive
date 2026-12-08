@@ -197,8 +197,9 @@ class DbUtil {
 
   /** Takes one folder out of the trash. */
   restoreFolder = async (folderID: string, userID: string) => {
-    await Folder.updateOne(
-      { _id: new ObjectId(folderID), owner: userID },
+    return Folder.updateOne(
+      // Not once it is being deleted for good.
+      { _id: new ObjectId(folderID), owner: userID, deleting: null },
       { $set: { trashed: null }, $unset: { trashedAt: "", trashedWith: "" } }
     );
   };
@@ -220,6 +221,7 @@ class DbUtil {
       owner: userID,
       parentList: { $in: idVariants(folderID) },
       trashed: true,
+      deleting: null,
       ...(legacy ? { trashedAt: null } : { trashedWith: operationID }),
     };
     await Folder.updateMany(query, {
@@ -228,7 +230,7 @@ class DbUtil {
     });
   };
 
-  /** Rewrites parent and parentList of many folders in one round trip. */
+  /** Rewrites the parentList of many folders in one round trip. */
   setParentLists = async (
     userID: string,
     updates: { id: string; parent?: string; parentList: string[] }[]
@@ -237,16 +239,114 @@ class DbUtil {
     await Folder.bulkWrite(
       updates.map((update) => ({
         updateOne: {
-          filter: { _id: new ObjectId(update.id), owner: userID },
-          update: {
-            $set: {
-              parentList: update.parentList,
-              ...(update.parent ? { parent: update.parent } : {}),
-            },
+          // With `parent`: only while the folder is still where it was read
+          // (a concurrent move of it wins; its own rewrite applies). The
+          // parent field itself is never rewritten here, so a stale read
+          // cannot undo such a move.
+          filter: {
+            _id: new ObjectId(update.id),
+            owner: userID,
+            ...(update.parent ? { parent: update.parent } : {}),
           },
+          update: { $set: { parentList: update.parentList } },
         },
       }))
     );
+  };
+
+  /**
+   * Moves one folder to a new parent only if its parent is still
+   * expectedParent (see FolderService.relocateFolder). Returns whether it
+   * was moved.
+   */
+  setParentIf = async (
+    folderID: string,
+    userID: string,
+    expectedParent: string,
+    parent: string,
+    parentList: string[]
+  ) => {
+    const result = await Folder.updateOne(
+      { _id: new ObjectId(folderID), owner: userID, parent: expectedParent },
+      { $set: { parent, parentList } }
+    );
+    return result.matchedCount === 1;
+  };
+
+  /** The parent field of a folder, or null when it does not exist. */
+  getParentOf = async (folderID: string, userID: string) => {
+    if (!ObjectId.isValid(folderID)) return null;
+    const folder = await Folder.findOne(
+      { _id: new ObjectId(folderID), owner: userID },
+      { parent: 1 }
+    ).lean();
+    return folder ? String(folder.parent) : null;
+  };
+
+  getFoldersByIDs = async (userID: string, folderIDs: string[]) => {
+    const ids = folderIDs.filter((id) => ObjectId.isValid(id));
+    if (!ids.length) return [];
+    return Folder.find({
+      owner: userID,
+      _id: { $in: ids.map((id) => new ObjectId(id)) },
+    });
+  };
+
+  /** See FileDB.claimForDeletion. */
+  claimForDeletion = async (
+    userID: string,
+    folderIDs: string[],
+    claimID: string,
+    trashed: boolean
+  ) => {
+    if (!folderIDs.length) return;
+    await Folder.updateMany(
+      {
+        owner: userID,
+        _id: { $in: folderIDs.map((id) => new ObjectId(id)) },
+        trashed: trashed ? true : { $ne: true },
+      },
+      { $set: { deleting: claimID } }
+    );
+  };
+
+  getClaimedIDs = async (userID: string, claimID: string) => {
+    const rows = await Folder.find(
+      { owner: userID, deleting: claimID },
+      { _id: 1 }
+    ).lean();
+    return rows.map((row) => row._id.toString());
+  };
+
+  releaseClaims = async (
+    userID: string,
+    claimID: string,
+    folderIDs?: string[]
+  ) => {
+    await Folder.updateMany(
+      {
+        owner: userID,
+        deleting: claimID,
+        ...(folderIDs
+          ? { _id: { $in: folderIDs.map((id) => new ObjectId(id)) } }
+          : {}),
+      },
+      { $unset: { deleting: "" } }
+    );
+  };
+
+  /** Removes the given folders that are still claimed with claimID. */
+  deleteClaimed = async (
+    userID: string,
+    claimID: string,
+    folderIDs: string[]
+  ) => {
+    if (!folderIDs.length) return;
+    await Folder.deleteMany({
+      owner: userID,
+      deleting: claimID,
+      _id: { $in: folderIDs.map((id) => new ObjectId(id)) },
+    });
   };
 
   // CREATE

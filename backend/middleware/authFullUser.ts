@@ -9,6 +9,8 @@ interface RequestType extends Request {
   token?: string;
   encryptedToken?: string;
   authSession?: string;
+  /** When the access token expires (ms). */
+  authExpiresAt?: number;
 }
 
 const authFullUser = async (
@@ -38,6 +40,7 @@ const authFullUser = async (
 
     req.user = fullUser;
     req.authSession = decoded.sid;
+    req.authExpiresAt = decoded.exp ? decoded.exp * 1000 : undefined;
 
     next();
   } catch (e) {

@@ -5,9 +5,8 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import env from "../enviroment/env";
 import NotAuthorizedError from "../utils/NotAuthorizedError";
-
-/** A new session id (see middleware/utils/session.ts). */
-const newSessionID = () => crypto.randomBytes(16).toString("hex");
+import { newSessionID } from "../utils/sessionID";
+import { wrapDataKey } from "../utils/userKeyWrap";
 
 const userSchema = new mongoose.Schema(
   {
@@ -128,7 +127,8 @@ export interface UserInterface extends Document {
   ) => Promise<{ accessToken: string; refreshToken: string; sid: string }>;
   generateAuthTokenStreamVideo: (
     uuid: string | undefined,
-    sid?: string
+    sid?: string,
+    notAfter?: number
   ) => Promise<string>;
   generateEncryptionKeys: () => Promise<void>;
   changeEncryptionKey: (randomKey: Buffer) => Promise<void>;
@@ -196,9 +196,16 @@ userSchema.methods.toJSON = function () {
   return userObject;
 };
 
+/**
+ * Issues a video token (24 h) for session `sid`. Without a session (the
+ * access token predates sessions), logging out cannot find the video token
+ * to revoke it, so it expires with that access token instead: pass the
+ * access token's expiry (ms) as `notAfter`.
+ */
 userSchema.methods.generateAuthTokenStreamVideo = async function (
   uuid: string | undefined,
-  sid?: string
+  sid?: string,
+  notAfter?: number
 ) {
   const iv = crypto.randomBytes(16);
 
@@ -207,10 +214,18 @@ userSchema.methods.generateAuthTokenStreamVideo = async function (
   const date = new Date();
   const time = date.getTime();
 
+  const lifetime = Math.max(
+    1000,
+    Math.min(
+      maxAgeAccessStreamVideo,
+      notAfter === undefined ? maxAgeAccessStreamVideo : notAfter - time
+    )
+  );
+
   let accessTokenStreamVideo = jwt.sign(
     { _id: user._id.toString(), iv, time },
     env.passwordAccess!,
-    { expiresIn: maxAgeAccessStreamVideo.toString() as ExpiresIn }
+    { expiresIn: lifetime.toString() as ExpiresIn }
   );
 
   const encryptionKey = user.getEncryptionKey();
@@ -311,36 +326,16 @@ userSchema.methods.decryptToken = function (
 
 userSchema.methods.generateEncryptionKeys = async function () {
   const user = this;
-  const userPassword = user.password;
-  const masterPassword = env.key!;
 
   const randomKey = crypto.randomBytes(32);
 
-  const iv = crypto.randomBytes(16);
-  const USER_CIPHER_KEY = crypto
-    .createHash("sha256")
-    .update(userPassword)
-    .digest();
-  const cipher = crypto.createCipheriv("aes-256-cbc", USER_CIPHER_KEY, iv);
-  let encryptedText = cipher.update(randomKey);
-  encryptedText = Buffer.concat([encryptedText, cipher.final()]);
-
-  const MASTER_CIPHER_KEY = crypto
-    .createHash("sha256")
-    .update(masterPassword)
-    .digest();
-  const masterCipher = crypto.createCipheriv(
-    "aes-256-cbc",
-    MASTER_CIPHER_KEY,
-    iv
+  const { privateKey, publicKey } = wrapDataKey(
+    user.password,
+    randomKey,
+    env.key!
   );
-  const masterEncryptedText = masterCipher.update(encryptedText);
-
-  user.privateKey = Buffer.concat([
-    masterEncryptedText,
-    masterCipher.final(),
-  ]).toString("hex");
-  user.publicKey = iv.toString("hex");
+  user.privateKey = privateKey;
+  user.publicKey = publicKey;
 
   await user.save();
 };
@@ -384,34 +379,14 @@ userSchema.methods.getEncryptionKey = function () {
 
 userSchema.methods.changeEncryptionKey = async function (randomKey: Buffer) {
   const user = this;
-  const userPassword = user.password;
-  const masterPassword = env.key!;
 
-  const iv = crypto.randomBytes(16);
-  const USER_CIPHER_KEY = crypto
-    .createHash("sha256")
-    .update(userPassword)
-    .digest();
-  const cipher = crypto.createCipheriv("aes-256-cbc", USER_CIPHER_KEY, iv);
-  let encryptedText = cipher.update(randomKey);
-  encryptedText = Buffer.concat([encryptedText, cipher.final()]);
-
-  const MASTER_CIPHER_KEY = crypto
-    .createHash("sha256")
-    .update(masterPassword)
-    .digest();
-  const masterCipher = crypto.createCipheriv(
-    "aes-256-cbc",
-    MASTER_CIPHER_KEY,
-    iv
+  const { privateKey, publicKey } = wrapDataKey(
+    user.password,
+    randomKey,
+    env.key!
   );
-  const masterEncryptedText = masterCipher.update(encryptedText);
-
-  user.privateKey = Buffer.concat([
-    masterEncryptedText,
-    masterCipher.final(),
-  ]).toString("hex");
-  user.publicKey = iv.toString("hex");
+  user.privateKey = privateKey;
+  user.publicKey = publicKey;
 
   await user.save();
 };

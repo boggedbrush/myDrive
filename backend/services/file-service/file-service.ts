@@ -2,7 +2,7 @@ import NotAuthorizedError from "../../utils/NotAuthorizedError";
 import NotFoundError from "../../utils/NotFoundError";
 import env from "../../enviroment/env";
 import jwt from "jsonwebtoken";
-import Folder, { FolderInterface } from "../../models/folder-model";
+import Folder from "../../models/folder-model";
 import sortBySwitch from "../../utils/sortBySwitch";
 import FileDB from "../../db/mongoDB/fileDB";
 import FolderDB from "../../db/mongoDB/folderDB";
@@ -12,6 +12,8 @@ import FolderService from "../folder-service/folder-service";
 import { FileListQueryType } from "../../types/file-types";
 import fs from "fs/promises";
 import escapeRegExp from "../../utils/escapeRegExp";
+import ConflictError from "../../utils/ConflictError";
+import withUserLock from "../../utils/userLock";
 
 const fileDB = new FileDB();
 const folderDB = new FolderDB();
@@ -24,11 +26,10 @@ type userAccessType = {
   s3Enabled: boolean;
 };
 
+/** An item of the *-multi endpoints (clients may send more fields). */
 export type MultiItem = {
   type: "file" | "folder" | "quick-item";
   id: string;
-  file?: FileInterface;
-  folder?: FolderInterface;
 };
 
 export const filesOf = (items: MultiItem[]) =>
@@ -37,16 +38,28 @@ export const filesOf = (items: MultiItem[]) =>
 const foldersOf = (items: MultiItem[]) =>
   items.filter((item) => item.type === "folder");
 
-/** By depth from the client's copy of the folder, shallowest first. */
-export const sortFoldersShallowFirst = (items: MultiItem[]) =>
-  foldersOf(items).sort((a, b) => {
-    if (!a.folder?.parentList || !b.folder?.parentList) return 0;
-    return a.folder.parentList.length - b.folder.parentList.length;
-  });
+/**
+ * The folder items, shallowest first by their depth in the stored tree (the
+ * client's copy of a folder is not used: clients send only type and id).
+ * Folders that do not exist sort first and fail with 404 when handled.
+ */
+export const foldersShallowFirst = async (userID: string, items: MultiItem[]) => {
+  const folders = foldersOf(items);
+  const stored = await folderDB.getFoldersByIDs(
+    userID,
+    folders.map((item) => item.id)
+  );
+  const depth = new Map(
+    stored.map((folder) => [folder._id.toString(), folder.parentList.length])
+  );
+  return folders.sort(
+    (a, b) => (depth.get(a.id) ?? 0) - (depth.get(b.id) ?? 0)
+  );
+};
 
-/** By depth from the client's copy of the folder, deepest first. */
-export const sortFoldersDeepFirst = (items: MultiItem[]) =>
-  sortFoldersShallowFirst(items).reverse();
+/** The folder items, deepest first (see foldersShallowFirst). */
+export const foldersDeepFirst = async (userID: string, items: MultiItem[]) =>
+  (await foldersShallowFirst(userID, items)).reverse();
 
 class MongoFileService {
   constructor() {}
@@ -83,7 +96,12 @@ class MongoFileService {
 
     if (!file) throw new NotFoundError("Public Info Not Found");
 
-    if (!file.metadata.link || file.metadata.link !== tempToken) {
+    // A file in the trash is not shared (see getPublicFileData).
+    if (
+      !file.metadata.link ||
+      file.metadata.link !== tempToken ||
+      file.metadata.trashed
+    ) {
       throw new NotAuthorizedError("Public Info Not Authorized");
     } else {
       return file;
@@ -190,7 +208,14 @@ class MongoFileService {
     };
   };
 
-  trashFile = async (userID: string, fileID: string) => {
+  // Operations that change where items are in the tree or whether they are
+  // in the trash run under the user's lock (see utils/userLock.ts); the
+  // *InTree variants are for callers that hold it already.
+
+  trashFile = (userID: string, fileID: string) =>
+    withUserLock(userID, () => this.trashFileInTree(userID, fileID));
+
+  trashFileInTree = async (userID: string, fileID: string) => {
     const file = await fileDB.getFileInfo(fileID, userID);
 
     if (!file) throw new NotFoundError("Trash File Not Found Error");
@@ -204,21 +229,29 @@ class MongoFileService {
     return trashedFile;
   };
 
-  trashMulti = async (userID: string, items: MultiItem[]) => {
-    // Folders first and shallowest first: an item selected together with a
-    // folder above it then goes to the trash with that folder.
-    for (const folder of sortFoldersShallowFirst(items)) {
-      await folderService.trashFolder(userID, folder.id);
-    }
-    for (const file of filesOf(items)) {
-      await this.trashFile(userID, file.id);
-    }
-  };
+  trashMulti = (userID: string, items: MultiItem[]) =>
+    withUserLock(userID, async () => {
+      // Folders first and shallowest first: an item selected together with
+      // a folder above it then goes to the trash with that folder.
+      for (const folder of await foldersShallowFirst(userID, items)) {
+        await folderService.trashFolderInTree(userID, folder.id);
+      }
+      for (const file of filesOf(items)) {
+        await this.trashFileInTree(userID, file.id);
+      }
+    });
 
-  restoreFile = async (userID: string, fileID: string) => {
+  restoreFile = (userID: string, fileID: string) =>
+    withUserLock(userID, () => this.restoreFileInTree(userID, fileID));
+
+  restoreFileInTree = async (userID: string, fileID: string) => {
     const file = await fileDB.getFileInfo(fileID, userID);
 
     if (!file) throw new NotFoundError("Restore File Not Found Error");
+    // Being deleted for good (empty trash or delete running): too late.
+    if (file.metadata.deleting) {
+      throw new ConflictError("The file is being deleted");
+    }
 
     const location = await folderService.getRestoreLocation(
       userID,
@@ -240,7 +273,8 @@ class MongoFileService {
       location.parent,
       location.parentList.join(",")
     );
-    if (!restoredFile) throw new NotFoundError("Restore File Not Found Error");
+    // Claimed for deletion since it was read (by another server process).
+    if (!restoredFile) throw new ConflictError("The file is being deleted");
     return {
       file: restoredFile,
       parent: location.parent,
@@ -252,7 +286,10 @@ class MongoFileService {
    * Restores each item to where it was trashed from (see restoreFile and
    * FolderService.restoreFolder) and reports where each one went.
    */
-  restoreMulti = async (userID: string, items: MultiItem[]) => {
+  restoreMulti = (userID: string, items: MultiItem[]) =>
+    withUserLock(userID, () => this.restoreMultiInTree(userID, items));
+
+  private restoreMultiInTree = async (userID: string, items: MultiItem[]) => {
     const results: {
       id: string;
       type: "file" | "folder";
@@ -261,15 +298,18 @@ class MongoFileService {
     }[] = [];
     // Folders first and shallowest first, so that an item restored together
     // with the folder it was in goes back into that folder.
-    for (const folder of sortFoldersShallowFirst(items)) {
-      const { parent, parentName } = await folderService.restoreFolder(
+    for (const folder of await foldersShallowFirst(userID, items)) {
+      const { parent, parentName } = await folderService.restoreFolderInTree(
         userID,
         folder.id
       );
       results.push({ id: folder.id, type: "folder", parent, parentName });
     }
     for (const file of filesOf(items)) {
-      const { parent, parentName } = await this.restoreFile(userID, file.id);
+      const { parent, parentName } = await this.restoreFileInTree(
+        userID,
+        file.id
+      );
       results.push({ id: file.id, type: "file", parent, parentName });
     }
     return results;
@@ -283,7 +323,10 @@ class MongoFileService {
     return file;
   };
 
-  moveFile = async (userID: string, fileID: string, parentID: string) => {
+  moveFile = (userID: string, fileID: string, parentID: string) =>
+    withUserLock(userID, () => this.moveFileInTree(userID, fileID, parentID));
+
+  moveFileInTree = async (userID: string, fileID: string, parentID: string) => {
     const file = await fileDB.getFileInfo(fileID, userID);
 
     if (!file) throw new NotFoundError("Move File Not Found Error");
@@ -304,26 +347,26 @@ class MongoFileService {
     return updatedFile;
   };
 
-  moveMultiFiles = async (
-    userID: string,
-    items: MultiItem[],
-    parentID: string
-  ) => {
-    // Check the target and every folder before moving anything, so that a
-    // rejected item does not leave the selection half moved.
-    const { parentList } = await folderService.getMoveTarget(userID, parentID);
-    const folderList = sortFoldersShallowFirst(items);
-    for (const folder of folderList) {
-      folderService.checkFolderMove(folder.id, parentID, parentList);
-    }
+  moveMultiFiles = (userID: string, items: MultiItem[], parentID: string) =>
+    withUserLock(userID, async () => {
+      // Check the target and every folder before moving anything, so that a
+      // rejected item does not leave the selection half moved.
+      const { parentList } = await folderService.getMoveTarget(
+        userID,
+        parentID
+      );
+      const folderList = await foldersShallowFirst(userID, items);
+      for (const folder of folderList) {
+        folderService.checkFolderMove(folder.id, parentID, parentList);
+      }
 
-    for (const file of filesOf(items)) {
-      await this.moveFile(userID, file.id, parentID);
-    }
-    for (const folder of folderList) {
-      await folderService.moveFolder(userID, folder.id, parentID);
-    }
-  };
+      for (const file of filesOf(items)) {
+        await this.moveFileInTree(userID, file.id, parentID);
+      }
+      for (const folder of folderList) {
+        await folderService.moveFolderInTree(userID, folder.id, parentID);
+      }
+    });
 }
 
 export default MongoFileService;

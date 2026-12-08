@@ -20,6 +20,18 @@ export const getFileInfoValidationRules = [
   middlewareValidationFunction,
 ];
 
+/**
+ * The items of the *-multi endpoints: { type, id } each (clients may send
+ * more fields, which are ignored).
+ */
+const multiItemsRules = () => [
+  body("items").isArray().withMessage("Items must be an array"),
+  body("items.*.id").isString().withMessage("Item IDs must be strings"),
+  body("items.*.type")
+    .isIn(["file", "folder", "quick-item"])
+    .withMessage("Item type must be file, folder or quick-item"),
+];
+
 export const getQuickListValidationRules = [
   query("limit").optional().isNumeric().withMessage("Limit must be a number"),
   middlewareValidationFunction,
@@ -106,7 +118,7 @@ export const moveFileValidationRules = [
 ];
 
 export const moveMultiValidationRules = [
-  body("items").isArray().withMessage("Items must be an array"),
+  ...multiItemsRules(),
   body("parentID").isString().optional().withMessage("Parent must be a string"),
   middlewareValidationFunction,
 ];
@@ -117,7 +129,7 @@ export const trashFileValidationRules = [
 ];
 
 export const trashMultiValidationRules = [
-  body("items").isArray().withMessage("Items must be an array"),
+  ...multiItemsRules(),
   middlewareValidationFunction,
 ];
 
@@ -127,7 +139,7 @@ export const restoreFileValidationRules = [
 ];
 
 export const restoreMultiValidationRules = [
-  body("items").isArray().withMessage("Items must be an array"),
+  ...multiItemsRules(),
   middlewareValidationFunction,
 ];
 
@@ -149,6 +161,6 @@ export const deleteFileValidationRules = [
 ];
 
 export const deleteMultiValidationRules = [
-  body("items").isArray().withMessage("Items must be an array"),
+  ...multiItemsRules(),
   middlewareValidationFunction,
 ];

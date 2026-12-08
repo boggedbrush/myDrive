@@ -23,6 +23,7 @@ export interface RequestTypeFullUser extends Request {
   encryptedToken?: string;
   accessTokenStreamVideo?: string;
   authSession?: string;
+  authExpiresAt?: number;
 }
 
 interface RequestType extends Request {
@@ -287,10 +288,13 @@ class FileController {
 
       const currentUUID = req.headers.uuid as string;
 
-      // Tied to the session, so that logging it out also revokes this.
+      // Tied to the session, so that logging it out also revokes this; an
+      // access token from before sessions has none, and then the video
+      // token expires with that access token.
       const streamVideoAccessToken = await user.generateAuthTokenStreamVideo(
         currentUUID,
-        req.authSession
+        req.authSession,
+        req.authSession ? undefined : req.authExpiresAt
       );
 
       createStreamVideoCookie(res, streamVideoAccessToken);

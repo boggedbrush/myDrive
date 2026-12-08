@@ -70,13 +70,11 @@ const nameOf = (item: SelectionItem) =>
 const describe = (items: SelectionItem[]) =>
   items.length === 1 ? `“${nameOf(items[0])}”` : `${items.length} items`;
 
-/** Strip the payload down to what the multi endpoints read. */
+/** The multi endpoints read only each item's type and id. */
 const payload = (items: SelectionItem[]) =>
   items.map((item) => ({
     type: item.type || (item.folder ? "folder" : "file"),
     id: item.id,
-    file: item.file,
-    folder: item.folder,
   }));
 
 const groupByParent = (items: SelectionItem[]) => {

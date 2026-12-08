@@ -111,10 +111,14 @@ describe("email verification", () => {
 });
 
 describe("password reset", () => {
+  const resetMails = (email) => mailTo(email).filter((m) => m.subject === "myDrive Password Reset");
   const resetFor = async (email) => {
+    const before = resetMails(email).length;
     const res = await request().patch("/user-service/send-password-reset").send({ email });
     expect(res.status).toBe(200);
-    const mails = mailTo(email).filter((m) => m.subject === "myDrive Password Reset");
+    // The mail goes out after the answer (see the timing test below).
+    await harness.waitFor(() => resetMails(email).length > before);
+    const mails = resetMails(email);
     return tokenFromMail(mails[mails.length - 1], "reset-password");
   };
 
@@ -172,6 +176,55 @@ describe("password reset", () => {
     expect(unknown.text).toBe(known.text);
     expect(unknown.status).toBe(200);
     expect(mailTo("nobody@example.com")).toEqual([]);
+  });
+
+  test("the answer does not wait for the mail (known and unknown addresses take the same time)", async () => {
+    await request().post("/user-service/create").send({ email: "slow-mail@example.com", password: "old-password" });
+    smtp.delayMs = 3000;
+    try {
+      const started = Date.now();
+      const res = await request().patch("/user-service/send-password-reset").send({ email: "slow-mail@example.com" });
+      expect(res.status).toBe(200);
+      expect(Date.now() - started).toBeLessThan(1500);
+      expect(resetMails("slow-mail@example.com")).toEqual([]);
+      // The mail still arrives, with a working token.
+      await harness.waitFor(() => resetMails("slow-mail@example.com").length === 1, 10000);
+    } finally {
+      smtp.delayMs = 0;
+    }
+    const token = tokenFromMail(resetMails("slow-mail@example.com")[0], "reset-password");
+    const reset = await request().patch("/user-service/reset-password").send({ passwordToken: token, password: "new-password" });
+    expect(reset.status).toBe(200);
+  });
+
+  test("an operator instead of an address is refused and mails nobody", async () => {
+    await request().post("/user-service/create").send({ email: "victim@example.com", password: "old-password" });
+    const before = smtp.messages.length;
+    const tokenBefore = (await userRow("victim@example.com")).passwordResetToken;
+    for (const email of [{ $ne: null }, { $regex: "^vic" }, ["victim@example.com"], "not-an-address"]) {
+      const res = await request().patch("/user-service/send-password-reset").send({ email });
+      expect({ email, status: res.status }).toEqual({ email, status: 400 });
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    expect(smtp.messages.length).toBe(before);
+    expect((await userRow("victim@example.com")).passwordResetToken).toBe(tokenBefore);
+  });
+
+  test("reset-password and verify-email refuse tokens and passwords that are not strings", async () => {
+    for (const body of [
+      {},
+      { passwordToken: { $ne: null }, password: "abcdefgh" },
+      { passwordToken: ["x"], password: "abcdefgh" },
+      { passwordToken: "x", password: { length: 8 } },
+      { passwordToken: "x", password: "short" },
+    ]) {
+      const res = await request().patch("/user-service/reset-password").send(body);
+      expect({ body, status: res.status }).toEqual({ body, status: 400 });
+    }
+    for (const emailToken of [undefined, ["x"], { $gt: "" }]) {
+      const res = await request().patch("/user-service/verify-email").send({ emailToken });
+      expect({ emailToken, status: res.status }).toEqual({ emailToken, status: 400 });
+    }
   });
 
   test("an expired reset token (after 1 hour) is refused", async () => {

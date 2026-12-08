@@ -82,7 +82,7 @@
 
 1. Make folder for docker-compose.yml and env file.
 2. Copy [`docker-compose.yml`](./docker-compose.yml) and [`.env.example`](./.env.example) to your directory.
-3. Rename `.env.example` to `.env` and fill in / change the values.
+3. Rename `.env.example` to `.env` and fill in / change the values. The container reads its configuration only from the environment (`env_file` / `environment` in the compose file, `--env-file` / `-e` with `docker run`); an env file under `backend/config/` is not copied into locally built images. Behind a reverse proxy, see the upgrade note on `TRUST_PROXY` below.
 4. Run the following command:
 
 ```sh
@@ -178,6 +178,9 @@ npm run start
 These settings are read at startup from the same env file (all optional):
 
 - `TRUST_PROXY`: set it when myDrive runs behind a reverse proxy (usually `TRUST_PROXY=1`, the number of proxies in front of it). Clients' addresses are then read from `X-Forwarded-For`. Leave it empty when clients connect directly; otherwise anyone could pick their own address by sending that header.
+
+> [!IMPORTANT]
+> **Upgrade note for installations behind a reverse proxy** (nginx, Traefik, Caddy, a load balancer): this version limits failed logins and other sensitive requests per client address. Set `TRUST_PROXY` (usually `TRUST_PROXY=1`). Without it, every client appears to have the proxy's address and all of them share one budget, so ten failed logins by anyone block every login for 15 minutes. The server logs a warning the first time a proxied request (one with `X-Forwarded-For`) arrives while `TRUST_PROXY` is not set. Do not use `TRUST_PROXY=true`: it believes `X-Forwarded-For` from anyone, so clients can choose the address they are counted by (the server warns about this at startup).
 - `CORS_ORIGINS`: the web app is served by myDrive itself (and through the Vite proxy by `npm run dev`), so cross-origin API requests are refused by default. List other origins, comma-separated, only if you host the frontend elsewhere.
 - `RATE_LIMIT_*`: per-client limits on sign-in failures (10 per 15 minutes), account creation (10 per hour), password reset and email verification (20 per hour), session refresh (300 per 15 minutes) and public link requests (300 per 15 minutes). Each `RATE_LIMIT_<NAME>` overrides one number; `RATE_LIMIT_ENABLED=false` turns them off. Counters are kept in memory, per server process.
 

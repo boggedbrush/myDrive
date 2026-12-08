@@ -12,6 +12,11 @@ import http from "http";
 import cookieParser from "cookie-parser";
 import env from "../enviroment/env";
 import { middlewareErrorHandler } from "../middleware/utils/middleware-utils";
+import rejectOperatorKeys from "../middleware/utils/reject-operator-keys";
+import {
+  createUntrustedProxyWarning,
+  trustProxyStartupWarning,
+} from "./proxy-warnings";
 import cors from "cors";
 // import requestIp from "request-ip";
 
@@ -51,7 +56,11 @@ const parseTrustProxy = (value: string | undefined) => {
   if (/^\d+$/.test(value)) return Number(value);
   return value;
 };
-app.set("trust proxy", parseTrustProxy(env.trustProxy));
+const trustProxy = parseTrustProxy(env.trustProxy);
+app.set("trust proxy", trustProxy);
+const trustProxyWarning = trustProxyStartupWarning(env.trustProxy);
+if (trustProxyWarning) console.warn(trustProxyWarning);
+app.use(createUntrustedProxyWarning(trustProxy));
 
 // Express 5 parses query strings with the "simple" parser by default; the
 // API relies on the nested/array syntax of the "extended" (qs) one, e.g.
@@ -89,6 +98,8 @@ app.use((req: Request, _res: Response, next: NextFunction) => {
   if (req.body === undefined) req.body = {};
   next();
 });
+// Keys like "$ne" in a JSON body or query string are refused (see there).
+app.use(rejectOperatorKeys);
 // app.use(requestIp.mw());
 
 app.use(

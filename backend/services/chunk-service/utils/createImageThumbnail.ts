@@ -5,7 +5,7 @@ import { FileInterface } from "../../../models/file-model";
 import { UserInterface } from "../../../models/user-model";
 import env from "../../../enviroment/env";
 import { createGenericParams } from "./storageHelper";
-import { S3Actions } from "../actions/S3-actions";
+import { writeSettled } from "../actions/S3-actions";
 import { FilesystemActions } from "../actions/file-system-actions";
 import { EventEmitter } from "stream";
 import FileDB from "../../../db/mongoDB/fileDB";
@@ -100,12 +100,16 @@ const processData = (
       readStream.unpipe?.();
       (readStream as unknown as { destroy?: () => void }).destroy?.();
       writeStream.destroy?.();
-      storageActions
-        .removeChunks(
-          createGenericParams({
-            filePath: getFSStoragePath() + thumbnailFilename,
-            Key: thumbnailFilename,
-          })
+      // Remove the thumbnail blob once storage is done with it (an S3
+      // upload that is already complete would otherwise leave its object).
+      writeSettled(writeStream, emitter)
+        .then(() =>
+          storageActions.removeChunks(
+            createGenericParams({
+              filePath: getFSStoragePath() + thumbnailFilename,
+              Key: thumbnailFilename,
+            })
+          )
         )
         .catch(() => {})
         .finally(() => eventEmitter.emit("error", e));
@@ -135,11 +139,13 @@ const processData = (
 
     if (emitter) {
       emitter.on("finish", handleFinish);
+      emitter.on("error", handleError);
     } else {
       writeStream.on("finish", handleFinish);
     }
   } catch (e) {
-    eventEmitter.emit("error", e);
+    // Reported once the caller has attached its listeners.
+    process.nextTick(() => eventEmitter.emit("error", e));
   }
 
   return eventEmitter;

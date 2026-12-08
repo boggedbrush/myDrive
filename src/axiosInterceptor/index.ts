@@ -32,6 +32,37 @@ axiosRetry.interceptors.request.use(
   }
 );
 
+/**
+ * The refresh in flight, shared by every request that failed with 401 while
+ * it runs. A refresh token is single-use: presenting it again later ends the
+ * session, so requests failing together must not each refresh with it.
+ */
+let refreshInFlight: Promise<unknown> | null = null;
+
+export const refreshTokens = () => {
+  if (!refreshInFlight) {
+    if (!browserIDCheck) {
+      browserIDCheck = uuidv4();
+      localStorage.setItem("browser-id", browserIDCheck);
+    }
+
+    refreshInFlight = axiosNoRetry
+      .post(
+        "/user-service/get-token",
+        {},
+        {
+          headers: {
+            uuid: browserIDCheck,
+          },
+        }
+      )
+      .finally(() => {
+        refreshInFlight = null;
+      });
+  }
+  return refreshInFlight;
+};
+
 axiosRetry.interceptors.response.use(
   (response) => {
     //console.log("axios interceptor successful")
@@ -55,21 +86,7 @@ axiosRetry.interceptors.response.use(
         return reject();
       }
 
-      if (!browserIDCheck) {
-        browserIDCheck = uuidv4();
-        localStorage.setItem("browser-id", browserIDCheck);
-      }
-
-      axiosNoRetry
-        .post(
-          "/user-service/get-token",
-          {},
-          {
-            headers: {
-              uuid: browserIDCheck,
-            },
-          }
-        )
+      refreshTokens()
         .then(() => {
           // We need to sleep before requesting again, if not I believe
           // The old request will still be open and it will not make a

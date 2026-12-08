@@ -123,30 +123,83 @@ class S3Actions implements IStorageActions {
     if (iv.length !== 16) throw new Error("Stored file is too short");
     return iv;
   }
+  /**
+   * A writable stream whose bytes go to a new object (a multipart upload of
+   * a stream of unknown length: 5 MB parts, up to 4 in flight, the defaults
+   * of the previous SDK's managed upload).
+   *
+   * The returned emitter fires exactly one of "finish" (the object exists)
+   * or "error" (it does not), and `settled` resolves after that, never
+   * rejecting. Destroying the write stream fails the upload; the SDK then
+   * aborts the multipart upload (leavePartsOnError: false), so no parts are
+   * left behind to be billed. A failed upload never crashes the process:
+   * the emitter always has an "error" listener, which logs the error when
+   * the caller has not attached one of its own.
+   */
   createWriteStream = (
     params: GenericParams,
     readStream: NodeJS.ReadableStream,
     randomID: string
   ) => {
     const passThrough = new stream.PassThrough();
-    const emitter = new EventEmitter();
+    const emitter = new EventEmitter() as S3UploadEmitter;
+
+    emitter.on("error", (err: unknown) => {
+      if (emitter.listenerCount("error") === 1) {
+        console.log("S3 upload failed", err);
+      }
+    });
 
     const { s3Storage, bucket } = this.getAuth();
 
-    // Multipart upload of a stream of unknown length (5 MB parts, up to 4 in
-    // flight: the defaults of the previous SDK's managed upload).
-    new Upload({
+    const upload = new Upload({
       client: s3Storage,
       params: { Bucket: bucket, Body: passThrough, Key: randomID },
-    })
+      leavePartsOnError: false,
+    });
+
+    emitter.settled = upload
       .done()
       .then(
-        () => emitter.emit("finish"),
-        (err) => emitter.emit("error", err)
-      );
+        () => {
+          emitter.emit("finish");
+        },
+        (err) => {
+          emitter.emit("error", err);
+        }
+      )
+      .catch((err) => {
+        // A listener threw: log it rather than leave a rejected promise.
+        console.log("S3 upload listener error", err);
+      });
 
     return { writeStream: passThrough, emitter };
   };
 }
+
+/** The emitter of an S3 write stream (see S3Actions.createWriteStream). */
+export type S3UploadEmitter = EventEmitter & { settled: Promise<void> };
+
+/**
+ * Resolves once a write stream from createWriteStream is done with storage:
+ * the S3 upload has finished or failed, or the file has been closed.
+ */
+export const writeSettled = (
+  writeStream: NodeJS.WritableStream,
+  emitter: EventEmitter | null
+) => {
+  if (emitter) return (emitter as S3UploadEmitter).settled;
+  return new Promise<void>((resolve) => {
+    const writable = writeStream as NodeJS.WritableStream & {
+      closed?: boolean;
+    };
+    if (writable.closed) return resolve();
+    const timer = setTimeout(resolve, 5000);
+    writable.once("close", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+};
 
 export { S3Actions };

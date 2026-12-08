@@ -54,23 +54,32 @@ class ByteWindow extends Transform {
  * was written reject (so the caller can still answer with an error status);
  * errors after that abort the response, so that a client never takes a
  * truncated body for a complete one. A client that goes away stops the
- * read from storage.
+ * read from storage: every stream is destroyed, which closes the file or
+ * the S3 request.
+ *
+ * Resolves with true once the whole body has been handed to the
+ * connection, with false when the response was aborted (by the client or
+ * by an error after the headers were sent).
  */
 export const sendStream = (res: Response, streams: NodeJS.ReadableStream[]) =>
-  new Promise<void>((resolve, reject) => {
+  new Promise<boolean>((resolve, reject) => {
     let settled = false;
     const last = streams[streams.length - 1] as Readable;
 
-    const fail = (e: Error) => {
-      if (settled) return;
-      settled = true;
+    const destroyAll = () => {
       for (const stream of streams) {
         (stream as Readable).unpipe?.();
         (stream as Readable).destroy?.();
       }
+    };
+
+    const fail = (e: Error) => {
+      if (settled) return;
+      settled = true;
+      destroyAll();
       if (res.headersSent) {
         res.destroy(e);
-        resolve();
+        resolve(false);
       } else {
         reject(e);
       }
@@ -84,14 +93,14 @@ export const sendStream = (res: Response, streams: NodeJS.ReadableStream[]) =>
     res.on("close", () => {
       if (!res.writableFinished && !settled) {
         settled = true;
-        for (const stream of streams) (stream as Readable).destroy?.();
-        resolve();
+        destroyAll();
+        resolve(false);
       }
     });
     res.on("finish", () => {
       if (settled) return;
       settled = true;
-      resolve();
+      resolve(true);
     });
 
     last.pipe(res);
