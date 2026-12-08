@@ -228,6 +228,9 @@ const BrowserFrame = ({ scrollDivRef }: { scrollDivRef: ScrollRef }) => {
         className="drive-content browser__scroll"
         ref={scrollDivRef}
         onClick={browser.onBackgroundClick}
+        onFocus={browser.onContainerFocus}
+        tabIndex={0}
+        aria-label="Files"
       >
         <div className="drive-content__inner browser__inner">
           {isTrash && (

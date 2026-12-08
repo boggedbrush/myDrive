@@ -6,8 +6,11 @@
  * selection toolbar (MultiSelectBar, owned by the menus area) takes the row.
  */
 import { memo } from "react";
+import classNames from "classnames";
 import { useAppSelector } from "../../hooks/store";
 import { useUtils } from "../../hooks/utils";
+import { useFolders } from "../../hooks/folders";
+import { useFiles } from "../../hooks/files";
 import MultiSelectBar from "../MultiSelectBar/MultiSelectBar";
 import { Chip, FileTypeIcon, Icon, Menu, MenuItem, useMenu } from "../ui";
 import { BrowserTypeFilter, useBrowser } from "../BrowserContext/BrowserContext";
@@ -61,10 +64,21 @@ const TypeChip = () => {
 const BrowserToolbar = memo(() => {
   const hasSelection = useAppSelector((state) => state.selected.multiSelectMode);
   const { isHome, isRecent, isStorage } = useUtils();
-  const showTypeChip = !isHome && !isRecent && !isStorage;
+  const { data: folders } = useFolders(false);
+  const { data: files } = useFiles(false);
+  const { typeFilter } = useBrowser();
+  const hasItems =
+    !!folders?.length || !!files?.pages.some((page) => page.length > 0);
+  const showTypeChip =
+    !isHome && !isRecent && !isStorage && (hasItems || typeFilter !== "all");
 
   return (
-    <div className="browser-toolbar">
+    <div
+      className={classNames("browser-toolbar", {
+        "browser-toolbar--selecting": hasSelection,
+        "browser-toolbar--empty": !hasSelection && !showTypeChip,
+      })}
+    >
       <div className="browser-toolbar__selection">
         <MultiSelectBar />
       </div>

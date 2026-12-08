@@ -41,10 +41,18 @@ export const ViewToggle = () => {
   };
 
   return (
-    <div className="browser-view-toggle" role="radiogroup" aria-label="Layout">
-      {segment(true)}
-      {segment(false)}
-    </div>
+    <>
+      <div className="browser-view-toggle" role="radiogroup" aria-label="Layout">
+        {segment(true)}
+        {segment(false)}
+      </div>
+      <IconButton
+        icon={listView ? "grid-view" : "list-view"}
+        label={listView ? "Grid layout" : "List layout"}
+        className="browser-view-toggle-compact"
+        onClick={() => dispatch(setListView(!listView))}
+      />
+    </>
   );
 };
 

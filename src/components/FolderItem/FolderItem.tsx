@@ -47,6 +47,7 @@ const FolderItem: React.FC<FolderItemProps> = memo((props) => {
           "browser-row--selected": selected,
           "browser-row--drop": dropTarget,
           "browser-row--dragging": dragging,
+          "browser-row--menu-open": menu.contextMenuState.selected,
         })}
         {...rootProps}
       >
@@ -85,6 +86,7 @@ const FolderItem: React.FC<FolderItemProps> = memo((props) => {
         "browser-folder--selected": selected,
         "browser-folder--drop": dropTarget,
         "browser-folder--dragging": dragging,
+        "browser-folder--menu-open": menu.contextMenuState.selected,
       })}
       aria-label={folder.name}
       {...rootProps}

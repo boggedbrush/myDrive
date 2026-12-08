@@ -92,6 +92,7 @@ const FileItem: React.FC<FileItemProps> = memo((props) => {
           "browser-row--selected": selected,
           "browser-row--drop": dropTarget,
           "browser-row--dragging": dragging,
+          "browser-row--menu-open": menu.contextMenuState.selected,
         })}
         {...rootProps}
       >
@@ -137,6 +138,7 @@ const FileItem: React.FC<FileItemProps> = memo((props) => {
       className={classNames("browser-card", {
         "browser-card--selected": selected,
         "browser-card--dragging": dragging,
+        "browser-card--menu-open": menu.contextMenuState.selected,
       })}
       aria-label={file.filename}
       {...rootProps}

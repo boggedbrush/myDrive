@@ -15,6 +15,7 @@ import {
   RefObject,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -109,6 +110,7 @@ interface BrowserContextValue {
   clearSelection: () => void;
   onKeyDown: (e: React.KeyboardEvent) => void;
   onBackgroundClick: (e: React.MouseEvent) => void;
+  onContainerFocus: (e: React.FocusEvent) => void;
   toggleDetails: (currentFolder?: FolderInterface | null) => void;
   /** Drag source props for an item. */
   dragSourceProps: (id: string) => {
@@ -188,6 +190,11 @@ export const BrowserProvider = ({
     if (focusedId !== null) setFocusedId(null);
     if (typeFilter !== "all") setTypeFilter("all");
   }
+
+  // Selection belongs to the page it was made on.
+  useEffect(() => {
+    if (store.getState().selected.multiSelectMode) dispatch(resetMultiSelect());
+  }, [location.pathname, dispatch, store]);
 
   const elements = useCallback(
     () =>
@@ -598,6 +605,26 @@ export const BrowserProvider = ({
     ]
   );
 
+  /** Keyboard entry into the list: focus the last focused / selected / first item. */
+  const onContainerFocus = useCallback(
+    (e: React.FocusEvent) => {
+      if (e.target !== e.currentTarget) return;
+      // Only keyboard focus (Tab) moves into the items, not a background click.
+      if (!(e.currentTarget as HTMLElement).matches(":focus-visible")) return;
+      const from = e.relatedTarget as Node | null;
+      if (from && (e.currentTarget as Node).contains(from)) return;
+      const ids = domIds();
+      if (!ids.length) return;
+      const selected = selectedIds();
+      const target =
+        (focusedRef.current && ids.includes(focusedRef.current) && focusedRef.current) ||
+        selected.find((id) => ids.includes(id)) ||
+        ids[0];
+      focusItem(target);
+    },
+    [domIds, focusItem, selectedIds]
+  );
+
   const onBackgroundClick = useCallback(
     (e: React.MouseEvent) => {
       const target = e.target as HTMLElement;
@@ -737,6 +764,7 @@ export const BrowserProvider = ({
       clearSelection,
       onKeyDown,
       onBackgroundClick,
+      onContainerFocus,
       toggleDetails,
       dragSourceProps,
       dropTargetProps,
@@ -758,6 +786,7 @@ export const BrowserProvider = ({
       clearSelection,
       onKeyDown,
       onBackgroundClick,
+      onContainerFocus,
       toggleDetails,
       dragSourceProps,
       dropTargetProps,

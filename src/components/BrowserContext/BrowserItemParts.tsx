@@ -113,7 +113,12 @@ export const ItemContextMenu = ({
 }) => {
   if (!menu.contextMenuState.selected) return null;
   return (
-    <div onClick={menu.clickStopPropagation} onDoubleClick={menu.clickStopPropagation}>
+    <div
+      className="browser-menu-mount"
+      onClick={menu.clickStopPropagation}
+      onDoubleClick={menu.clickStopPropagation}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
       {item.folder ? (
         <ContextMenu
           folderMode={true}
