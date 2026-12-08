@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import { useUtils } from "../../hooks/utils";
 import { useFolder } from "../../hooks/folders";
 import SpacerIcon from "../../icons/SpacerIcon";

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import ChevronOutline from "../../icons/ChevronOutline";
 import Header from "../Header/Header";
 import classNames from "classnames";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import SettingsAccountSection from "./SettingsAccountSection";
 import { getUserDetailedAPI, logoutAPI } from "../../api/userAPI";
 import Spinner from "../Spinner/Spinner";

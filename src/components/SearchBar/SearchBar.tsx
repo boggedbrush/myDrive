@@ -10,7 +10,7 @@ import {
 import { useAppDispatch } from "../../hooks/store";
 import { useSearchSuggestions } from "../../hooks/files";
 import debounce from "lodash/debounce";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import { useClickOutOfBounds, useUtils } from "../../hooks/utils";
 import SearchBarItem from "../SearchBarItem/SearchBarItem";
 import { FolderInterface } from "../../types/folders";

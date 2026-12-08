@@ -1,6 +1,6 @@
 import { connect } from "react-redux";
 import React from "react";
-import { Route, Navigate } from "react-router-dom";
+import { Route, Navigate } from "react-router";
 
 export const PublicRoute = (
   { isAuthenticated, component: Component },

@@ -1,7 +1,7 @@
 import { CSSProperties, useState } from "react";
-import { useQuery, UseQueryResult } from "react-query";
+import { useQuery, UseQueryResult } from "@tanstack/react-query";
 import classNames from "classnames";
-import { useLocation } from "react-router-dom";
+import { useLocation } from "react-router";
 import { getFoldersListAPI } from "../../api/foldersAPI";
 import { useAppSelector } from "../../hooks/store";
 import { FolderInterface } from "../../types/folders";
@@ -23,8 +23,8 @@ const FolderNode = ({ folder, depth, goTo }: FolderNodeProps) => {
   const sortBy = useAppSelector((state) => state.filter.sortBy);
   const location = useLocation();
   const { data: children, isFetched }: UseQueryResult<FolderInterface[]> =
-    useQuery(
-      [
+    useQuery({
+      queryKey: [
         "folders",
         {
           parent: folder._id,
@@ -34,13 +34,11 @@ const FolderNode = ({ folder, depth, goTo }: FolderNodeProps) => {
           trashMode: false,
         },
       ],
-      getFoldersListAPI,
-      {
-        enabled: expanded,
-        refetchOnWindowFocus: false,
-        refetchOnReconnect: false,
-      }
-    );
+      queryFn: getFoldersListAPI,
+      enabled: expanded,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+    });
 
   const active = location.pathname === `/folder/${folder._id}`;
   const isLeaf = isFetched && (!children || children.length === 0);

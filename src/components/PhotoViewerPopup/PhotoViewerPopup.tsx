@@ -14,7 +14,7 @@ import CircleLeftIcon from "../../icons/CircleLeftIcon";
 import CircleRightIcon from "../../icons/CircleRightIcon";
 import { useFiles, useQuickFiles } from "../../hooks/files";
 import { FileInterface } from "../../types/file";
-import { InfiniteData } from "react-query";
+import { InfiniteData } from "@tanstack/react-query";
 import { getFileColor, getFileExtension } from "../../utils/files";
 import Spinner from "../Spinner/Spinner";
 import { toast } from "react-toastify";

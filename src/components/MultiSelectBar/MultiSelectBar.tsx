@@ -24,7 +24,7 @@ import { toast } from "react-toastify";
 import DownloadIcon from "../../icons/DownloadIcon";
 import { downloadZIPAPI } from "../../api/foldersAPI";
 import CloseIcon from "../../icons/CloseIcon";
-import { useLocation } from "react-router-dom";
+import { useLocation } from "react-router";
 import { useFolders } from "../../hooks/folders";
 
 const MultiSelectBar: React.FC = () => {

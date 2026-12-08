@@ -5,7 +5,7 @@ import {
   Routes,
   Navigate,
   useLocation,
-} from "react-router-dom";
+} from "react-router";
 import LoginPage from "../components/LoginPage/LoginPage";
 import HomePage from "../components/Homepage/Homepage";
 import PrivateRoute from "./PrivateRoute";

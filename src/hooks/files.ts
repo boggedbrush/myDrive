@@ -1,11 +1,14 @@
 import {
+  InfiniteData,
   UseInfiniteQueryResult,
   UseQueryResult,
   useInfiniteQuery,
   useQuery,
-} from "react-query";
-import { useParams } from "react-router-dom";
+} from "@tanstack/react-query";
+import { useParams } from "react-router";
 import {
+  FilesPageParam,
+  QueryKeyParams,
   getFilesListAPI,
   getQuickFilesListAPI,
   getStorageUsageAPI,
@@ -36,70 +39,70 @@ export const useFiles = (enabled = true) => {
   const effectiveSortBy = isRecent
     ? "date_desc"
     : isStorage
-    ? "size_desc"
-    : sortBy;
-  const filesReactQuery: UseInfiniteQueryResult<FileInterface[]> =
-    useInfiniteQuery(
-      [
-        "files",
-        {
-          parent: params.id || "/",
-          search: params.query || "",
-          sortBy: effectiveSortBy,
-          limit,
-          trashMode: isTrash,
-          mediaMode: isMedia,
-          mediaFilter: mediaFilter,
-          allFiles: isRecent || isStorage,
-        },
-      ],
-      getFilesListAPI,
+      ? "size_desc"
+      : sortBy;
+  const filesReactQuery: UseInfiniteQueryResult<
+    InfiniteData<FileInterface[], FilesPageParam | null>
+  > = useInfiniteQuery({
+    queryKey: [
+      "files",
       {
-        getNextPageParam: (lastPage, pages) => {
-          const lastElement = lastPage[lastPage.length - 1];
-          const hasPageWithoutMaxItemLength = pages.some(
-            (page) => page.length < limit
-          );
-          if (!lastElement || hasPageWithoutMaxItemLength) return undefined;
-          if (isStorage) return undefined;
-          return {
-            startAtDate: lastElement.uploadDate,
-            startAtName: lastElement.filename,
-          };
-        },
-        getPreviousPageParam: (firstPage, pages) => {
-          const firstElement = firstPage[0];
-          if (!firstElement) return undefined;
-          return {
-            startAtDate: firstElement.uploadDate,
-            startAtName: firstElement.filename,
-          };
-        },
-        enabled,
-        refetchOnWindowFocus: false,
-        refetchOnReconnect: false,
-      }
-    );
+        parent: params.id || "/",
+        search: params.query || "",
+        sortBy: effectiveSortBy,
+        limit,
+        trashMode: isTrash,
+        mediaMode: isMedia,
+        mediaFilter: mediaFilter,
+        allFiles: isRecent || isStorage,
+      },
+    ] as [string, QueryKeyParams],
+    queryFn: getFilesListAPI,
+    initialPageParam: null as FilesPageParam | null,
+    getNextPageParam: (lastPage, pages): FilesPageParam | undefined => {
+      const lastElement = lastPage[lastPage.length - 1];
+      const hasPageWithoutMaxItemLength = pages.some(
+        (page) => page.length < limit,
+      );
+      if (!lastElement || hasPageWithoutMaxItemLength) return undefined;
+      if (isStorage) return undefined;
+      return {
+        startAtDate: lastElement.uploadDate,
+        startAtName: lastElement.filename,
+      };
+    },
+    getPreviousPageParam: (firstPage): FilesPageParam | undefined => {
+      const firstElement = firstPage[0];
+      if (!firstElement) return undefined;
+      return {
+        startAtDate: firstElement.uploadDate,
+        startAtName: firstElement.filename,
+      };
+    },
+    enabled,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
 
   return { ...filesReactQuery };
 };
 
 export const useQuickFiles = (enabled = true) => {
-  const quickFilesQuery: UseQueryResult<FileInterface[]> = useQuery(
-    "quickFiles",
-    getQuickFilesListAPI,
-    {
-      enabled,
-      refetchOnWindowFocus: false,
-      refetchOnReconnect: false,
-    }
-  );
+  const quickFilesQuery: UseQueryResult<FileInterface[]> = useQuery({
+    queryKey: ["quickFiles"],
+    queryFn: getQuickFilesListAPI,
+    enabled,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
 
   return { ...quickFilesQuery };
 };
 
 export const useStorageUsage = (enabled = true) => {
-  return useQuery("storageUsage", getStorageUsageAPI, {
+  return useQuery({
+    queryKey: ["storageUsage"],
+    queryFn: getStorageUsageAPI,
     enabled,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -108,8 +111,8 @@ export const useStorageUsage = (enabled = true) => {
 
 export const useSearchSuggestions = (searchText: string) => {
   const { isTrash, isMedia } = useUtils();
-  const searchQuery = useQuery(
-    [
+  const searchQuery = useQuery({
+    queryKey: [
       "search",
       {
         searchText,
@@ -117,9 +120,9 @@ export const useSearchSuggestions = (searchText: string) => {
         mediaMode: isMedia,
       },
     ],
-    getSuggestedListAPI,
-    { enabled: searchText.length !== 0 }
-  );
+    queryFn: getSuggestedListAPI,
+    enabled: searchText.length !== 0,
+  });
 
   return { ...searchQuery };
 };
@@ -153,7 +156,7 @@ export const useUploader = () => {
         },
         onUploadProgress: (progressEvent: ProgressEvent<EventTarget>) => {
           const currentProgress = Math.round(
-            (progressEvent.loaded / progressEvent.total) * 100
+            (progressEvent.loaded / progressEvent.total) * 100,
           );
 
           if (currentProgress !== 100) {
@@ -161,7 +164,7 @@ export const useUploader = () => {
               editUpload({
                 id: currentID,
                 updateData: { progress: currentProgress },
-              })
+              }),
             );
           }
         },
@@ -177,7 +180,7 @@ export const useUploader = () => {
           canceled: false,
           size: currentFile.size,
           type: "file",
-        })
+        }),
       );
 
       const data = new FormData();
@@ -194,7 +197,7 @@ export const useUploader = () => {
             editUpload({
               id: currentID,
               updateData: { completed: true, progress: 100 },
-            })
+            }),
           );
           removeFileUploadCancelToken(currentID);
           refetchFiles();
@@ -207,7 +210,7 @@ export const useUploader = () => {
             editUpload({
               id: currentID,
               updateData: { canceled: true },
-            })
+            }),
           );
           removeFileUploadCancelToken(currentID);
         });
@@ -233,7 +236,7 @@ export const useUploader = () => {
           type: currentFile.type,
           path: currentFile.webkitRelativePath,
           index: i,
-        })
+        }),
       );
     }
 
@@ -272,7 +275,7 @@ export const useUploader = () => {
         canceled: false,
         size: 100,
         type: "folder",
-      })
+      }),
     );
 
     uploadFolderAPI(data, config)
@@ -281,7 +284,7 @@ export const useUploader = () => {
           editUpload({
             id: currentID,
             updateData: { completed: true, progress: 100 },
-          })
+          }),
         );
         removeFileUploadCancelToken(currentID);
         refetchFiles();
@@ -295,7 +298,7 @@ export const useUploader = () => {
           editUpload({
             id: currentID,
             updateData: { canceled: true },
-          })
+          }),
         );
         removeFileUploadCancelToken(currentID);
       });

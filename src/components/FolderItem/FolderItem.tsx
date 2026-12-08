@@ -2,7 +2,7 @@ import React, { memo, useRef } from "react";
 import ContextMenu from "../ContextMenu/ContextMenu";
 import { useContextMenu } from "../../hooks/contextMenu";
 import classNames from "classnames";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import { useAppDispatch, useAppSelector } from "../../hooks/store";
 import {
   addNavigationMap,

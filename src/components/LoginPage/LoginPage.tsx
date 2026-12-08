@@ -5,7 +5,7 @@ import {
   loginAPI,
   sendPasswordResetAPI,
 } from "../../api/userAPI";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router";
 import { setUser } from "../../reducers/user";
 import { useAppDispatch } from "../../hooks/store";
 import capitalize from "lodash/capitalize";

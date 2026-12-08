@@ -1,4 +1,4 @@
-import { QueryFunctionContext } from "react-query";
+import { QueryFunctionContext } from "@tanstack/react-query";
 import axios from "../axiosInterceptor";
 import { getUserToken } from "./userAPI";
 import getBackendURL from "../utils/getBackendURL";
@@ -33,7 +33,8 @@ export const getFolderInfoAPI = async ({
   queryKey,
 }: QueryFunctionContext<[string, { id: string | undefined }]>) => {
   const [_key, { id }] = queryKey;
-  if (!id) return undefined;
+  // react-query v5 rejects queries that resolve to undefined, so use null.
+  if (!id) return null;
   const response = await axios.get(`/folder-service/info/${id}`);
   return response.data;
 };

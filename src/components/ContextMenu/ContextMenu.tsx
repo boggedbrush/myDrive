@@ -8,7 +8,7 @@ import DownloadIcon from "../../icons/DownloadIcon";
 import MoveIcon from "../../icons/MoveIcon";
 import RestoreIcon from "../../icons/RestoreIcon";
 import { FileInterface } from "../../types/file";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import { useActions } from "../../hooks/actions";
 import { FolderInterface } from "../../types/folders";
 import classNames from "classnames";

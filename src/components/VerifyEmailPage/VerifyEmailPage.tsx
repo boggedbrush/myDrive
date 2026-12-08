@@ -1,4 +1,4 @@
-import { useParams } from "react-router-dom";
+import { useParams } from "react-router";
 import { verifyEmailAPI } from "../../api/userAPI";
 import { toast, ToastContainer } from "react-toastify";
 import { useEffect } from "react";

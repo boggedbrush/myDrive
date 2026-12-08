@@ -1,10 +1,15 @@
-import { QueryFunctionContext } from "react-query";
+import { QueryFunctionContext } from "@tanstack/react-query";
 import axios from "../axiosInterceptor";
 import { getUserToken } from "./userAPI";
 import getBackendURL from "../utils/getBackendURL";
 import { isPwa } from "../utils/PWAUtils";
 
-interface QueryKeyParams {
+export interface FilesPageParam {
+  startAtDate: string;
+  startAtName: string;
+}
+
+export interface QueryKeyParams {
   parent: string;
   search?: string;
   sortBy?: string;
@@ -23,7 +28,7 @@ interface QueryKeyParams {
 export const getFilesListAPI = async ({
   queryKey,
   pageParam,
-}: QueryFunctionContext<[string, QueryKeyParams]>) => {
+}: QueryFunctionContext<[string, QueryKeyParams], FilesPageParam | null>) => {
   const [
     _key,
     {
@@ -96,7 +101,7 @@ export const downloadFileAPI = async (fileID: string) => {
 
 export const getVideoTokenAPI = async () => {
   const response = await axios.get(
-    "/file-service/download/access-token-stream-video"
+    "/file-service/download/access-token-stream-video",
   );
   return response.data;
 };
@@ -119,17 +124,17 @@ export const getSuggestedListAPI = async ({
 
 export const getPublicFileInfoAPI = async (
   fileID: string,
-  tempToken: string
+  tempToken: string,
 ) => {
   const response = await axios.get(
-    `/file-service/public/info/${fileID}/${tempToken}`
+    `/file-service/public/info/${fileID}/${tempToken}`,
   );
   return response.data;
 };
 
 export const downloadPublicFileAPI = async (
   fileID: string,
-  tempToken: string
+  tempToken: string,
 ) => {
   const url = `${getBackendURL()}/file-service/public/download/${fileID}/${tempToken}`;
 
@@ -232,7 +237,7 @@ export const deleteMultiAPI = async (items: any) => {
 
 export const deleteVideoTokenAPI = async () => {
   const response = await axios.delete(
-    "/file-service/remove-stream-video-token"
+    "/file-service/remove-stream-video-token",
   );
   return response.data;
 };

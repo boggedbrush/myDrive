@@ -904,23 +904,21 @@
 
 .Toastify__toast.ui-snackbar {
   display: flex;
+  // react-toastify 11 drops .Toastify__toast-body and sets a fixed
+  // --toastify-toast-width, so size to the container and carry the former
+  // body padding (8px) here: 6px + 8px = 14px.
+  width: auto;
   min-height: 48px;
   align-items: center;
+  column-gap: 8px;
   margin-bottom: 8px;
-  padding: 6px 8px 6px 16px;
+  padding: 14px 8px 14px 16px;
   border-radius: var(--shape-xs);
   background: var(--color-inverse-surface);
   box-shadow: var(--shadow-elevation-3);
   color: var(--color-inverse-on-surface);
   font: var(--type-body-medium);
   cursor: default;
-
-  .Toastify__toast-body {
-    margin: 0;
-    padding: 8px 0;
-    color: inherit;
-    font: inherit;
-  }
 
   .Toastify__toast-icon {
     display: none;
@@ -933,6 +931,7 @@
 
 .ui-snackbar__content {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -960,7 +959,7 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  margin-left: 8px;
+  margin: -8px 0 -8px auto;
   border-radius: var(--shape-full);
   color: var(--color-inverse-on-surface);
   cursor: pointer;

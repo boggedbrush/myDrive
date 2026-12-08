@@ -1,4 +1,4 @@
-import { useParams } from "react-router-dom";
+import { useParams } from "react-router";
 import { createFolderAPI } from "../../api/foldersAPI";
 import { showCreateFolderPopup } from "../../popups/folder";
 import React, { RefObject, useEffect, useRef, useState } from "react";

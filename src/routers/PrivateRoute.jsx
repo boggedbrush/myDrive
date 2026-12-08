@@ -1,6 +1,6 @@
 import React from "react";
 import { connect, useSelector } from "react-redux";
-import { Route, Navigate, useLocation } from "react-router-dom";
+import { Route, Navigate, useLocation } from "react-router";
 import { useAppSelector } from "../hooks/store";
 
 const PrivateRoute = ({ children }) => {
