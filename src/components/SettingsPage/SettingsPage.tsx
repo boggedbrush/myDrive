@@ -1,9 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import ChevronOutline from "../../icons/ChevronOutline";
 import Header from "../Header/Header";
 import classNames from "classnames";
-import AccountIcon from "../../icons/AccountIcon";
-import TuneIcon from "../../icons/TuneIcon";
 import { useNavigate } from "react-router-dom";
 import SettingsAccountSection from "./SettingsAccountSection";
 import { getUserDetailedAPI, logoutAPI } from "../../api/userAPI";
@@ -21,7 +19,7 @@ const SettingsPage = () => {
   const [showSidebarMobile, setShowSidebarMobile] = useState(false);
   const navigate = useNavigate();
 
-  const getUser = async () => {
+  const getUser = useCallback(async () => {
     try {
       const userResponse = await getUserDetailedAPI();
       setUser(userResponse);
@@ -50,11 +48,11 @@ const SettingsPage = () => {
         navigate("/home");
       }
     }
-  };
+  }, [navigate]);
 
   useEffect(() => {
     getUser();
-  }, []);
+  }, [getUser]);
 
   const { wrapperRef } = useClickOutOfBounds(() => setShowSidebarMobile(false));
 
@@ -64,74 +62,86 @@ const SettingsPage = () => {
   };
 
   return (
-    <div>
+    <div className="drive-app drive-settings-page">
       <div className="hidden sm:block">
         <Header />
       </div>
-      <div className="flex flex-row sm:mt-[70px]">
-        <div
+      <div className="drive-settings-layout">
+        <aside
           ref={wrapperRef}
           className={classNames(
-            "fixed sm:relative px-4 border-r border-gray-secondary w-72 dynamic-height animate-movement bg-white",
+            "drive-settings-sidebar",
             {
-              "-ml-72 sm:ml-0": !showSidebarMobile,
-              "ml-0": showSidebarMobile,
+              "drive-settings-sidebar--closed": !showSidebarMobile,
+              "drive-settings-sidebar--open": showSidebarMobile,
             }
           )}
         >
-          <a
+          <button
+            type="button"
             onClick={() => navigate("/home")}
-            className="text-gray-600 hover:text-primary cursor-pointer flex flex-row items-center space-x-1 pt-6"
+            className="drive-settings-back"
           >
-            <ChevronOutline className="w-6 h-6 rotate-90" />
-            <p>HOME</p>
-          </a>
-          <div className="mt-8 space-y-2">
-            <div
+            <ChevronOutline className="rotate-90" />
+            <span>Back to files</span>
+          </button>
+
+          <div className="drive-settings-sidebar__heading">
+            <h1>Settings</h1>
+            <p>Manage your myDrive experience</p>
+          </div>
+
+          <nav className="drive-settings-nav" aria-label="Settings sections">
+            <button
+              type="button"
               className={classNames(
-                "pl-2 mr-5 py-2 hover:bg-white-hover rounded-md cursor-pointer animate flex flex-row items-center w-full",
-                tab === "account"
-                  ? "text-primary bg-white-hover"
-                  : "text-gray-primary"
+                "drive-settings-nav__item",
+                tab === "account" && "drive-settings-nav__item--active"
               )}
               onClick={() => changeTab("account")}
             >
-              <AccountIcon className="w-6 h-6" />
-              <p className="ml-3">Account</p>
-            </div>
-            <div
+              Account
+            </button>
+            <button
+              type="button"
               className={classNames(
-                "pl-2 mr-5 py-2 hover:bg-white-hover rounded-md cursor-pointer animate flex flex-row items-center w-full",
-                tab === "general"
-                  ? "text-primary bg-white-hover"
-                  : "text-gray-primary"
+                "drive-settings-nav__item",
+                tab === "general" && "drive-settings-nav__item--active"
               )}
               onClick={() => changeTab("general")}
             >
-              <TuneIcon className="w-6 h-6" />
-              <p className="ml-3">General</p>
+              General
+            </button>
+          </nav>
+        </aside>
+
+        <main className="drive-settings-main">
+          <div className="drive-settings-mobile-bar sm:hidden">
+            <button
+              type="button"
+              className="drive-icon-button"
+              aria-label="Open settings navigation"
+              onClick={() => setShowSidebarMobile(!showSidebarMobile)}
+            >
+              <MenuIcon className="w-6 h-6" />
+            </button>
+            <span>Settings</span>
+          </div>
+
+          {user && (
+            <div className="drive-settings-panel">
+              {tab === "account" && (
+                <SettingsAccountSection user={user} getUser={getUser} />
+              )}
+              {tab === "general" && <SettingsGeneralSection />}
             </div>
-          </div>
-        </div>
-        {user && (
-          <div className="mt-6 px-2 sm:px-64 w-full">
-            <div className="block sm:hidden mb-2">
-              <MenuIcon
-                className="w-8 h-8"
-                onClick={() => setShowSidebarMobile(!showSidebarMobile)}
-              />
+          )}
+          {!user && (
+            <div className="drive-settings-loading">
+              <Spinner />
             </div>
-            {tab === "account" && (
-              <SettingsAccountSection user={user} getUser={getUser} />
-            )}
-            {tab === "general" && <SettingsGeneralSection />}
-          </div>
-        )}
-        {!user && (
-          <div className="w-full dynamic-height flex justify-center items-center">
-            <Spinner />
-          </div>
-        )}
+          )}
+        </main>
       </div>
       <ToastContainer position="bottom-left" pauseOnFocusLoss={false} />
     </div>

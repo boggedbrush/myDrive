@@ -10,8 +10,8 @@ const Homepage = () => {
   );
 
   return (
-    <div>
-      <div className="">
+    <div className="drive-app">
+      <div>
         <Header />
         <div className="flex space-between">
           <MainSection />

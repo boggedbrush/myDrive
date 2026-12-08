@@ -14,7 +14,7 @@ import {
 } from "../popups/file";
 import { FileInterface } from "../types/file";
 import { FolderInterface } from "../types/folders";
-import { useFiles, useQuickFiles } from "./files";
+import { useFiles, useQuickFiles, useStorageUsage } from "./files";
 import { useFolder, useFolders } from "./folders";
 import { useAppDispatch } from "./store";
 import {
@@ -41,12 +41,14 @@ export const useActions = ({ quickItemMode }: UseActionsProps) => {
   const { refetch: refetchFolders } = useFolders(false);
   const { refetch: refetchFolder } = useFolder(false);
   const { refetch: refetchQuickFiles } = useQuickFiles(false);
+  const { refetch: refetchStorageUsage } = useStorageUsage(false);
 
   const dispatch = useAppDispatch();
 
   const reloadItems = () => {
     refetchFiles();
     refetchQuickFiles();
+    refetchStorageUsage();
     refetchFolders();
     refetchFolder();
     dispatch(resetSelected());

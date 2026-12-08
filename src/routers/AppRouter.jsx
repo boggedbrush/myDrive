@@ -38,6 +38,30 @@ const AppRouter = () => {
           }
         />
         <Route
+          path="/my-drive"
+          element={
+            <PrivateRoute>
+              <Homepage />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/recent"
+          element={
+            <PrivateRoute>
+              <Homepage />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/storage"
+          element={
+            <PrivateRoute>
+              <Homepage />
+            </PrivateRoute>
+          }
+        />
+        <Route
           path="/public-download/:id/:tempToken"
           element={<DownloadPage />}
         />

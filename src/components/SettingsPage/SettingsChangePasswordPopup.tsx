@@ -60,7 +60,7 @@ const SettingsChangePasswordPopup: React.FC<
     return "";
   })();
 
-  const submitPasswordChange = async (e: any) => {
+  const submitPasswordChange = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setLoadingChangePassword(true);
     try {
@@ -81,49 +81,62 @@ const SettingsChangePasswordPopup: React.FC<
     }
   };
 
-  const outterWrapperClick = (e: any) => {
-    if (e.target.id !== "outer-wrapper") return;
+  const outterWrapperClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).id !== "outer-wrapper") return;
     closePopup();
   };
 
   return (
     <div
       id="outer-wrapper"
-      className="w-screen dynamic-height bg-black bg-opacity-80 absolute top-0 left-0 right-0 bottom-0 z-50 flex justify-center items-center flex-col"
+      className="drive-settings-modal"
       onClick={outterWrapperClick}
     >
-      <div className="w-[300px] sm:w-[440px] bg-white rounded-md animate">
-        <div className="flex justify-between p-4 border-b border-gray-secondary">
-          <p className="text-md ">Change password</p>
-          <CloseIcon className="w-6 h-6 cursor-pointer" onClick={closePopup} />
-        </div>
-        <form className="mt-2 p-4" onSubmit={submitPasswordChange}>
-          <label>
-            <p className="text-sm text-gray-primary mb-1">Current password</p>
+      <div
+        className="drive-settings-dialog animate"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="change-password-title"
+      >
+        <header className="drive-settings-dialog__header">
+          <div>
+            <h2 id="change-password-title">Change password</h2>
+            <p>Use at least 6 characters for your new password.</p>
+          </div>
+          <button
+            type="button"
+            className="drive-settings-dialog__close"
+            aria-label="Close password dialog"
+            onClick={closePopup}
+          >
+            <CloseIcon />
+          </button>
+        </header>
+        <form className="drive-settings-dialog__form" onSubmit={submitPasswordChange}>
+          <label className="drive-settings-field">
+            <span>Current password</span>
             <input
-              className="border border-[#BEC9D3] rounded-md py-2 px-3 text-black w-full text-sm mb-3"
+              className="drive-settings-field__input"
               type="password"
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
             />
           </label>
 
-          <label>
-            <p className="text-sm text-gray-primary mb-1">New password</p>
+          <label className="drive-settings-field">
+            <span>New password</span>
             <input
-              className="border border-[#BEC9D3] rounded-md py-2 px-3 text-black w-full mb-3"
+              className="drive-settings-field__input"
               type="password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
             />
           </label>
 
-          <label>
-            <p className="text-sm text-gray-primary mb-1">
-              Verify new password
-            </p>
+          <label className="drive-settings-field">
+            <span>Confirm new password</span>
             <input
-              className="border border-[#BEC9D3] rounded-md py-2 px-3 text-black w-full mb-3"
+              className="drive-settings-field__input"
               type="password"
               value={verifyNewPassword}
               onChange={(e) => setVerifyNewPassword(e.target.value)}
@@ -131,24 +144,32 @@ const SettingsChangePasswordPopup: React.FC<
           </label>
 
           {errorMessage && (
-            <div className="p-2">
-              <p className="text-sm text-red-500 text-center">{errorMessage}</p>
-            </div>
+            <p className="drive-settings-field__error" role="alert">
+              {errorMessage}
+            </p>
           )}
 
-          <div className="flex justify-center mt-2">
-            <input
+          <footer className="drive-settings-dialog__actions">
+            <button
+              type="button"
+              className="drive-settings-dialog__secondary"
+              onClick={closePopup}
+            >
+              Cancel
+            </button>
+            <button
               type="submit"
-              value="Submit"
               className={classNames(
-                "bg-primary text-white px-4 py-2 rounded-md w-32 cursor-pointer",
+                "drive-settings-dialog__primary",
                 {
-                  "opacity-50 cursor-not-allowed": inputDisabled,
+                  "drive-settings-dialog__primary--disabled": inputDisabled,
                 }
               )}
               disabled={inputDisabled}
-            />
-          </div>
+            >
+              Change password
+            </button>
+          </footer>
         </form>
       </div>
     </div>

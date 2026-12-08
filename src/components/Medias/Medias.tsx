@@ -95,11 +95,19 @@ const Medias = memo(
     })();
 
     return (
-      <div className="w-full overflow-y-scroll select-none" ref={scrollDivRef}>
-        <div className="flex flex-row justify-between items-center mt-2 p-[17px_15px] desktopMode:p-[17px_40px] mb-2">
+      <div
+        className="drive-content drive-media-content w-full overflow-y-scroll select-none"
+        ref={scrollDivRef}
+      >
+        <div className="drive-media-content__heading flex flex-row justify-between items-center">
           <h2 className={classNames("m-0 text-xl font-medium")}>{title}</h2>
           <div className="flex flex-row items-center">
-            <a className="mr-2" onClick={switchOrderSortBy}>
+            <button
+              type="button"
+              className="drive-sort__direction mr-2"
+              aria-label="Reverse media sort order"
+              onClick={switchOrderSortBy}
+            >
               <svg
                 className="h-3 w-3 cursor-pointer animate"
                 width="6"
@@ -121,9 +129,9 @@ const Medias = memo(
                   />
                 </g>
               </svg>
-            </a>
+            </button>
             <select
-              className="text-sm font-medium appearance-none bg-white"
+              className="text-sm font-medium appearance-none"
               onChange={mediaFilterOnChange}
               value={mediaFilter}
             >

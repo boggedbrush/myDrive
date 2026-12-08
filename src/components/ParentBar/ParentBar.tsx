@@ -27,7 +27,7 @@ const ParentBar = memo(() => {
 
   const goHomeOrTrash = () => {
     if (!isTrash) {
-      navigate("/home");
+      navigate("/my-drive");
     } else {
       navigate("/trash");
     }
@@ -39,7 +39,7 @@ const ParentBar = memo(() => {
 
   const goBackAFolder = () => {
     if (folder?.parent === "/") {
-      navigate("/home");
+      navigate("/my-drive");
     } else {
       navigate(`/folder/${folder.parent}`);
     }
@@ -70,7 +70,7 @@ const ParentBar = memo(() => {
           className="text-[#637381] text-md leading-[21px] font-medium m-0 no-underline animate cursor-pointer rounded-md p-1 hover:bg-gray-third"
           onClick={goHomeOrTrash}
         >
-          {!isTrash ? "Home" : "Trash"}
+          {!isTrash ? "My Drive" : "Trash"}
         </a>
         <SpacerIcon className="text-black mx-2 w-2.5 h-2.5" />
         <p

@@ -8,6 +8,7 @@ import { useParams } from "react-router-dom";
 import {
   getFilesListAPI,
   getQuickFilesListAPI,
+  getStorageUsageAPI,
   getSuggestedListAPI,
   uploadFileAPI,
 } from "../api/filesAPI";
@@ -30,8 +31,13 @@ export const useFiles = (enabled = true) => {
   // TODO: Remove any
   const sortBy = useAppSelector((state) => state.filter.sortBy);
   const mediaFilter = useAppSelector((state) => state.filter.mediaFilter);
-  const { isTrash, isMedia } = useUtils();
-  const limit = isMedia ? 100 : 50;
+  const { isTrash, isMedia, isRecent, isStorage } = useUtils();
+  const limit = isMedia || isStorage ? 100 : 50;
+  const effectiveSortBy = isRecent
+    ? "date_desc"
+    : isStorage
+    ? "size_desc"
+    : sortBy;
   const filesReactQuery: UseInfiniteQueryResult<FileInterface[]> =
     useInfiniteQuery(
       [
@@ -39,11 +45,12 @@ export const useFiles = (enabled = true) => {
         {
           parent: params.id || "/",
           search: params.query || "",
-          sortBy,
+          sortBy: effectiveSortBy,
           limit,
           trashMode: isTrash,
           mediaMode: isMedia,
           mediaFilter: mediaFilter,
+          allFiles: isRecent || isStorage,
         },
       ],
       getFilesListAPI,
@@ -54,6 +61,7 @@ export const useFiles = (enabled = true) => {
             (page) => page.length < limit
           );
           if (!lastElement || hasPageWithoutMaxItemLength) return undefined;
+          if (isStorage) return undefined;
           return {
             startAtDate: lastElement.uploadDate,
             startAtName: lastElement.filename,
@@ -90,6 +98,14 @@ export const useQuickFiles = (enabled = true) => {
   return { ...quickFilesQuery };
 };
 
+export const useStorageUsage = (enabled = true) => {
+  return useQuery("storageUsage", getStorageUsageAPI, {
+    enabled,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+};
+
 export const useSearchSuggestions = (searchText: string) => {
   const { isTrash, isMedia } = useUtils();
   const searchQuery = useQuery(
@@ -113,6 +129,7 @@ export const useUploader = () => {
   const params = useParams();
   const { refetch: refetchFiles } = useFiles(false);
   const { refetch: refetchQuickFiles } = useQuickFiles(false);
+  const { refetch: refetchStorageUsage } = useStorageUsage(false);
   const { refetch: refetchFolders } = useFolders(false);
 
   const debounceDispatch = debounce(dispatch, 200);
@@ -182,6 +199,7 @@ export const useUploader = () => {
           removeFileUploadCancelToken(currentID);
           refetchFiles();
           refetchQuickFiles();
+          refetchStorageUsage();
         })
         .catch((e) => {
           console.log("Error uploading file", e);
@@ -268,6 +286,7 @@ export const useUploader = () => {
         removeFileUploadCancelToken(currentID);
         refetchFiles();
         refetchQuickFiles();
+        refetchStorageUsage();
         refetchFolders();
       })
       .catch((e) => {

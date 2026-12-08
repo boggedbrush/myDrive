@@ -31,6 +31,26 @@ export const useFolders = (enabled = true) => {
   return { ...foldersReactQuery };
 };
 
+export const useRootFolders = () => {
+  const sortBy = useAppSelector((state) => state.filter.sortBy);
+  const foldersReactQuery: UseQueryResult<FolderInterface[]> = useQuery(
+    [
+      "folders",
+      {
+        parent: "/",
+        search: "",
+        sortBy,
+        limit: undefined,
+        trashMode: false,
+      },
+    ],
+    getFoldersListAPI,
+    { refetchOnWindowFocus: false, refetchOnReconnect: false }
+  );
+
+  return { ...foldersReactQuery };
+};
+
 export const useFolder = (enabled = true) => {
   const params = useParams();
   const folderQuery = useQuery(

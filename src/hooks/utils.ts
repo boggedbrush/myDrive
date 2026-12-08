@@ -6,6 +6,12 @@ export const useUtils = () => {
 
   const isHome = location.pathname === "/home";
 
+  const isMyDrive = location.pathname === "/my-drive";
+
+  const isRecent = location.pathname === "/recent";
+
+  const isStorage = location.pathname === "/storage";
+
   const isTrash =
     location.pathname === "/trash" ||
     location.pathname.includes("/folder-trash") ||
@@ -21,7 +27,17 @@ export const useUtils = () => {
 
   const isSearch = location.pathname.includes("/search/");
 
-  return { isHome, isTrash, isMedia, isSettings, isHomeFolder, isSearch };
+  return {
+    isHome,
+    isMyDrive,
+    isRecent,
+    isStorage,
+    isTrash,
+    isMedia,
+    isSettings,
+    isHomeFolder,
+    isSearch,
+  };
 };
 
 export const useClickOutOfBounds = (

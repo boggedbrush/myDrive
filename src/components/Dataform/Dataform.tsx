@@ -20,18 +20,29 @@ import MultiSelectBar from "../MultiSelectBar/MultiSelectBar";
 import { useFolder, useFolders } from "../../hooks/folders";
 import { removeNavigationMap } from "../../reducers/selected";
 import AlertIcon from "../../icons/AlertIcon";
+import StorageSummary from "../StorageSummary/StorageSummary";
 
 const DataForm = memo(
   ({ scrollDivRef }: { scrollDivRef: React.RefObject<HTMLDivElement> }) => {
+    const {
+      isTrash,
+      isHome,
+      isMyDrive,
+      isRecent,
+      isStorage,
+      isHomeFolder,
+    } = useUtils();
     const {
       fetchNextPage: filesFetchNextPage,
       isFetchingNextPage: isFetchingNextPageState,
       data: fileList,
       isLoading: isLoadingFiles,
     } = useFiles();
-    const { isLoading: isLoadingFolder } = useFolder(true);
-    const { isLoading: isLoadingFolders } = useFolders();
-    const { isLoading: isLoadingQuickItems } = useQuickFiles();
+    const { isLoading: isLoadingFolder } = useFolder(isHomeFolder);
+    const { isLoading: isLoadingFolders } = useFolders(
+      !isRecent && !isStorage
+    );
+    const { isLoading: isLoadingQuickItems } = useQuickFiles(isHome);
     const dispatch = useAppDispatch();
     const { sentinelRef, reachedIntersect } = useInfiniteScroll();
     const [initialLoad, setInitialLoad] = useState(true);
@@ -43,7 +54,16 @@ const DataForm = memo(
     const navigationMap = useAppSelector((state) => {
       return state.selected.navigationMap[location.pathname];
     });
-    const { isTrash } = useUtils();
+
+    const pageTitle = isHome
+      ? "Welcome to myDrive"
+      : isMyDrive
+      ? "My Drive"
+      : isRecent
+      ? "Recent"
+      : isStorage
+      ? "Storage"
+      : null;
 
     const isLoading =
       isLoadingFiles ||
@@ -96,7 +116,7 @@ const DataForm = memo(
     return (
       <div
         className={classNames(
-          "w-full px-2.5 desktopMode:px-10 py-6 overflow-y-scroll",
+          "drive-content w-full overflow-y-scroll",
           {
             "opacity-50": isDraggingFile,
           }
@@ -109,17 +129,20 @@ const DataForm = memo(
         ref={scrollDivRef}
       >
         {!isLoading && (
-          <div>
+          <div className="drive-content__inner">
             <div className="fixed bottom-0 flex justify-center items-center right-0 left-0 z-10">
               <MultiSelectBar />
             </div>
 
-            <QuickAccess />
+            {pageTitle && (
+              <div className="drive-welcome">
+                <h1>{pageTitle}</h1>
+              </div>
+            )}
 
             {isTrash && (
               <div
-                className="bg-light-primary p-4 rounded-md text-sm 
-              text-black mt-4 flex items-center select-none"
+                className="drive-alert p-4 rounded-md text-sm mt-4 flex items-center select-none"
               >
                 <AlertIcon className="w-6 h-6 min-h-6 min-w-6 mr-2" />
                 <span>
@@ -129,7 +152,13 @@ const DataForm = memo(
               </div>
             )}
 
-            <Folders scrollDivRef={scrollDivRef} />
+            {isStorage && <StorageSummary />}
+
+            {!isRecent && !isStorage && (
+              <Folders scrollDivRef={scrollDivRef} />
+            )}
+
+            <QuickAccess />
 
             <Files />
           </div>

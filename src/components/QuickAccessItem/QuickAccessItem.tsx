@@ -16,6 +16,7 @@ import PlayButtonIcon from "../../icons/PlayIcon";
 import dayjs from "dayjs";
 import getBackendURL from "../../utils/getBackendURL";
 import ClockIcon from "../../icons/ClockIcon";
+import ActionsIcon from "../../icons/ActionsIcon";
 
 interface QuickAccessItemProps {
   file: FileInterface;
@@ -99,10 +100,10 @@ const QuickAccessItem = memo((props: QuickAccessItemProps) => {
   return (
     <div
       className={classNames(
-        "border rounded-md o transition-all duration-400 ease-in-out cursor-pointer flex items-center justify-center flex-col h-[150px] animiate hover:border-[#3c85ee] overflow-hidden bg-white",
+        "drive-file-card cursor-pointer",
         elementSelected || elementMultiSelected
-          ? "border-[#3c85ee]"
-          : "border-gray-third"
+          ? "drive-file-card--selected"
+          : ""
       )}
       onClick={quickItemClick}
       onContextMenu={onContextMenu}
@@ -120,88 +121,61 @@ const QuickAccessItem = memo((props: QuickAccessItemProps) => {
           />
         </div>
       )}
-      <div
-        className={classNames(
-          "inline-flex items-center w-full bg-white relative",
-          {
-            "mt-2": !thumbnailLoaded,
-          }
-        )}
-      >
+      <div className="drive-file-card__header">
+        <div
+          className="drive-file-card__type"
+          style={{ backgroundColor: imageColor }}
+          aria-hidden="true"
+        >
+          {fileExtension.slice(0, 3)}
+        </div>
+        <p title={formattedFilename}>{formattedFilename}</p>
+        <button
+          type="button"
+          className="drive-card-action"
+          aria-label={`Actions for ${formattedFilename}`}
+          onClick={onContextMenu}
+        >
+          <ActionsIcon />
+        </button>
+      </div>
+
+      <div className="drive-file-card__preview">
         {hasThumbnail && (
           <div
-            className={classNames(
-              "w-full min-h-[88px] max-h-[88px] h-full flex",
-              {
-                hidden: !thumbnailLoaded,
-              }
-            )}
+            className={classNames("drive-file-card__thumbnail", {
+              hidden: !thumbnailLoaded,
+            })}
           >
             <img
-              className="object-cover w-full disable-force-touch"
+              className="disable-force-touch"
               src={thumbnailURL}
+              alt=""
               onLoad={() => setThumbnailLoaded(true)}
             />
             {file.metadata.isVideo && (
-              <div className="w-full h-full absolute flex justify-center items-center text-white">
-                <PlayButtonIcon className="w-[50px] h-[50px]" />
+              <div className="drive-file-card__play">
+                <PlayButtonIcon />
               </div>
             )}
           </div>
         )}
         {!thumbnailLoaded && (
-          <>
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              xmlnsXlink="http://www.w3.org/1999/xlink"
-              version="1.1"
-              width="150"
-              height="150"
-              viewBox="0 0 24 24"
-              className="w-full min-h-[80px] max-h-[80px] h-full flex"
-            >
+          <div className="drive-document-preview" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
               <path
-                d="M13,9V3.5L18.5,9M6,2C4.89,2 4,2.89 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2H6Z"
+                d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-7-7Zm1 3.5L18.5 10H14V5.5Z"
                 fill={imageColor}
               />
             </svg>
-            <div className="w-full h-full absolute flex justify-center items-center text-white mt-3">
-              <p className="text-sm">{fileExtension}</p>
-            </div>
-          </>
+            <span>{fileExtension}</span>
+          </div>
         )}
       </div>
-      <div
-        className={classNames(
-          "p-3 overflow-hidden text-ellipsis block w-full animate",
-          elementSelected || elementMultiSelected
-            ? "bg-[#3c85ee] text-white"
-            : "bg-white text-[#637381]"
-        )}
-      >
-        <p
-          className={classNames(
-            "text-[14px] leading-[16px] font-normal max-w-full overflow-hidden text-ellipsis whitespace-nowrap animate mb-0",
-            elementSelected || elementMultiSelected
-              ? "text-white"
-              : "text-[#212b36]"
-          )}
-        >
-          {formattedFilename}
-        </p>
-        <div className="flex flex-row items-center mt-2">
-          <ClockIcon className="h-4 w-4 mr-1" />
-          <p
-            className={classNames(
-              "m-0 font-normal max-w-full whitespace-nowrap text-xs animate",
-              elementSelected || elementMultiSelected
-                ? "text-white"
-                : "text-gray-primary]"
-            )}
-          >
-            {formattedDate}
-          </p>
-        </div>
+
+      <div className="drive-file-card__footer">
+        <ClockIcon />
+        <p>Modified {formattedDate}</p>
       </div>
     </div>
   );

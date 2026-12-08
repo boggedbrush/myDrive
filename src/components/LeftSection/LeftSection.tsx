@@ -4,13 +4,20 @@ import { useClickOutOfBounds, useUtils } from "../../hooks/utils";
 import AddNewDropdown from "../AddNewDropdown/AddNewDropdown";
 import TrashIcon from "../../icons/TrashIcon";
 import classNames from "classnames";
-import PhotoIcon from "../../icons/PhotoIcon";
 import { useAppDispatch, useAppSelector } from "../../hooks/store";
 import { closeDrawer } from "../../reducers/leftSection";
 import SettingsIcon from "../../icons/SettingsIcon";
-import ChevronSolid from "../../icons/ChevronSolid";
 import HomeIconOutline from "../../icons/HomeIconOutline";
 import { addNavigationMap } from "../../reducers/selected";
+import FolderIcon from "../../icons/FolderIcon";
+import ClockIcon from "../../icons/ClockIcon";
+import ChevronSolid from "../../icons/ChevronSolid";
+import { useRootFolders } from "../../hooks/folders";
+import { useStorageUsage } from "../../hooks/files";
+import { useLocation } from "react-router-dom";
+import HomeListIcon from "../../icons/HomeListIcon";
+import PhotoIcon from "../../icons/PhotoIcon";
+import formatStorageSize from "../../utils/formatStorageSize";
 
 const LeftSection = ({
   scrollDivRef,
@@ -18,10 +25,23 @@ const LeftSection = ({
   scrollDivRef: React.RefObject<HTMLDivElement>;
 }) => {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [isMyDriveOpen, setIsMyDriveOpen] = useState(true);
   const leftSectionOpen = useAppSelector((state) => state.leftSection.drawOpen);
-  const { isHome, isHomeFolder, isTrash, isMedia, isSettings } = useUtils();
+  const { data: rootFolders } = useRootFolders();
+  const { data: storageUsage } = useStorageUsage();
+  const {
+    isHome,
+    isMyDrive,
+    isRecent,
+    isStorage,
+    isMedia,
+    isHomeFolder,
+    isTrash,
+    isSettings,
+  } = useUtils();
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
+  const location = useLocation();
   const addNewDisabled = useRef(false);
   const closeDropdownDisabled = useRef(true);
 
@@ -65,7 +85,7 @@ const LeftSection = ({
     navigate("/trash");
   };
 
-  const goMedia = () => {
+  const goTo = (path: string) => {
     dispatch(closeDrawer());
     dispatch(
       addNavigationMap({
@@ -73,7 +93,7 @@ const LeftSection = ({
         scrollTop: scrollDivRef.current?.scrollTop || 0,
       })
     );
-    navigate("/media");
+    navigate(path);
   };
 
   const goSettings = () => {
@@ -105,30 +125,36 @@ const LeftSection = ({
   );
 
   const { wrapperRef } = useClickOutOfBounds(closeDrawerEvent, leftSectionOpen);
+  const usedStorage = storageUsage?.used || 0;
+  const totalStorage = storageUsage?.total || 0;
+  const storagePercent = totalStorage
+    ? Math.min(100, Math.max(0, (usedStorage / totalStorage) * 100))
+    : 0;
 
   return (
     <div
       ref={wrapperRef}
       className={classNames(
-        "p-6 fixed desktopMode:relative border-r w-[270px] min-w-[270px] bg-white h-full z-20 desktopMode:z-0 animate-movement mt-1.5",
+        "drive-sidebar fixed desktopMode:relative w-[257px] min-w-[257px] h-full z-20 desktopMode:z-0 animate-movement",
         {
-          "-left-[270px] desktopMode:left-0": !leftSectionOpen,
+          "-left-[257px] desktopMode:left-0": !leftSectionOpen,
           "left-0": leftSectionOpen,
         }
       )}
     >
-      <div className="flex flex-col h-full select-none text-sm">
-        <div>
-          <div className="relative mb-7">
-            <a
+      <div className="drive-sidebar__content flex flex-col h-full select-none text-sm">
+        <div className="drive-new-wrap">
+          <div className="relative">
+            <button
+              type="button"
               onClick={openDropdown}
-              className="flex items-center justify-center bg-primary hover:bg-primary-hover no-underline rounded-md px-2 py-2.5"
+              className="drive-new-button"
             >
-              <p className="m-0 w-full text-center text-white font-medium text-sm">
-                ADD NEW
-              </p>
-              <ChevronSolid className="text-white mr-1" />
-            </a>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5Z" />
+              </svg>
+              <span>New</span>
+            </button>
             <AddNewDropdown
               closeDropdown={closeDropdown}
               isDropdownOpen={isDropdownOpen}
@@ -136,51 +162,151 @@ const LeftSection = ({
           </div>
         </div>
 
-        <div
-          className={classNames(
-            "pl-2 mr-5 py-2 hover:bg-white-hover rounded-md cursor-pointer animate flex flex-row items-center w-full",
-            isHome || isHomeFolder
-              ? "text-primary bg-white-hover"
-              : "text-gray-primary"
-          )}
-          onClick={goHome}
-        >
-          <HomeIconOutline className="w-6 h-6" />
-          <p className="ml-3">Home</p>
-        </div>
+        <nav className="drive-nav" aria-label="File navigation">
+          <button
+            type="button"
+            className={classNames("drive-nav-item", {
+              "drive-nav-item--active": isHome,
+            })}
+            onClick={goHome}
+          >
+            <HomeIconOutline />
+            <span>Home</span>
+          </button>
 
-        <div
-          className={classNames(
-            "pl-2 mr-5 py-2 hover:bg-white-hover rounded-md cursor-pointer animate flex flex-row items-center mt-1 w-full",
-            isMedia ? "text-primary bg-white-hover" : "text-gray-primary"
-          )}
-          onClick={goMedia}
-        >
-          <PhotoIcon className="w-6 h-6" />
-          <p className="ml-2.5">Media</p>
-        </div>
+          <button
+            type="button"
+            className={classNames("drive-nav-item", {
+              "drive-nav-item--active": isMedia,
+            })}
+            onClick={() => goTo("/media")}
+          >
+            <PhotoIcon />
+            <span>Media</span>
+          </button>
 
-        <div
-          className={classNames(
-            "pl-2 mr-5 py-2 hover:bg-white-hover rounded-md cursor-pointer animate flex flex-row items-center desktopMode:hidden mt-1 w-full",
-            isSettings ? "text-primary bg-white-hover" : "text-gray-primary"
-          )}
-          onClick={goSettings}
-        >
-          <SettingsIcon className="w-6 h-6" />
-          <p className="ml-2.5">Settings</p>
-        </div>
+          <div className="drive-nav-tree">
+            <div
+              className={classNames(
+                "drive-nav-item drive-nav-tree__root",
+                {
+                  "drive-nav-item--active": isMyDrive || isHomeFolder,
+                }
+              )}
+            >
+              <button
+                type="button"
+                className="drive-nav-tree__toggle"
+                aria-label={
+                  isMyDriveOpen ? "Collapse My Drive" : "Expand My Drive"
+                }
+                aria-expanded={isMyDriveOpen}
+                onClick={() => setIsMyDriveOpen(!isMyDriveOpen)}
+              >
+                <ChevronSolid
+                  className={classNames({ "-rotate-90": !isMyDriveOpen })}
+                />
+              </button>
+              <button
+                type="button"
+                className="drive-nav-tree__root-link"
+                onClick={() => goTo("/my-drive")}
+              >
+                <HomeListIcon />
+                <span>My Drive</span>
+              </button>
+            </div>
 
-        <div
-          className={classNames(
-            "pl-2 mr-5 py-2 hover:bg-white-hover rounded-md cursor-pointer animate flex flex-row items-center mt-1 w-full",
-            isTrash ? "text-red-500 bg-white-hover" : "text-gray-primary"
-          )}
-          onClick={goTrash}
-        >
-          <TrashIcon className="w-6 h-6" />
-          <p className="ml-2.5">Trash</p>
-        </div>
+            {isMyDriveOpen && rootFolders && rootFolders.length > 0 && (
+              <div className="drive-nav-tree__children">
+                {rootFolders.map((folder) => (
+                  <button
+                    type="button"
+                    className={classNames("drive-nav-tree__child", {
+                      "drive-nav-tree__child--active":
+                        location.pathname === `/folder/${folder._id}`,
+                    })}
+                    title={folder.name}
+                    key={folder._id}
+                    onClick={() => goTo(`/folder/${folder._id}`)}
+                  >
+                    <ChevronSolid className="-rotate-90" />
+                    <FolderIcon />
+                    <span>{folder.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            className={classNames("drive-nav-item", {
+              "drive-nav-item--active": isRecent,
+            })}
+            onClick={() => goTo("/recent")}
+          >
+            <ClockIcon />
+            <span>Recent</span>
+          </button>
+
+          <div className="drive-nav__spacer drive-nav__spacer--grow" />
+
+          <button
+            type="button"
+            className={classNames("drive-nav-item", {
+              "drive-nav-item--active": isTrash,
+            })}
+            onClick={goTrash}
+          >
+            <TrashIcon />
+            <span>Trash</span>
+          </button>
+
+          <button
+            type="button"
+            className={classNames("drive-nav-item", {
+              "drive-nav-item--active": isStorage,
+            })}
+            onClick={() => goTo("/storage")}
+          >
+            <img
+              className="drive-nav-item__storage-icon"
+              src="/images/icon.png"
+              alt=""
+            />
+            <span>Storage</span>
+          </button>
+
+          <button
+            type="button"
+            className={classNames(
+              "drive-nav-item desktopMode:hidden",
+              { "drive-nav-item--active": isSettings }
+            )}
+            onClick={goSettings}
+          >
+            <SettingsIcon />
+            <span>Settings</span>
+          </button>
+
+          <div className="drive-storage" aria-label="Storage usage">
+            {totalStorage > 0 && (
+              <div className="drive-storage__bar" aria-hidden="true">
+                <span style={{ width: `${storagePercent}%` }} />
+              </div>
+            )}
+            <p>
+              {formatStorageSize(usedStorage)}
+              {totalStorage > 0 && (
+                <>
+                  {" "}of {formatStorageSize(totalStorage)}
+                </>
+              )}{" "}
+              used
+            </p>
+          </div>
+        </nav>
       </div>
     </div>
   );

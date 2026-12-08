@@ -97,68 +97,93 @@ const SettingsPageGeneral = () => {
   }, []);
 
   return (
-    <div>
-      <div className="bg-white-hover p-3 flex items-center w-full rounded-md">
-        <p className="text-base">General settings</p>
-      </div>
-      <div>
-        <div className="px-3 py-4 flex flex-row justify-between items-center border-b border-gray-secondary">
-          <p className="text-gray-primary">File list style</p>
+    <section
+      className="drive-settings-section"
+      aria-labelledby="general-settings-title"
+    >
+      <header className="drive-settings-section__header">
+        <h2 id="general-settings-title">General</h2>
+        <p>Choose how files are displayed and opened.</p>
+      </header>
+
+      <div className="drive-settings-group">
+        <div className="drive-settings-row">
+          <label className="drive-settings-row__copy" htmlFor="file-layout">
+            <h3>File layout</h3>
+            <p>Default view for folders and search results</p>
+          </label>
           <select
+            id="file-layout"
             value={listViewStyle}
             onChange={fileListStyleChange}
-            className="text-sm font-medium appearance-none bg-white text-primary"
+            className="drive-settings-select"
           >
             <option value="grid">Grid</option>
             <option value="list">List</option>
           </select>
         </div>
-        <div className="px-3 py-4 flex flex-row justify-between items-center border-b border-gray-secondary">
-          <p className="text-gray-primary">Sort by</p>
+        <div className="drive-settings-row">
+          <label className="drive-settings-row__copy" htmlFor="file-sort">
+            <h3>Sort files by</h3>
+            <p>Choose the primary ordering for files</p>
+          </label>
           <select
+            id="file-sort"
             value={sortBy}
             onChange={sortByChange}
-            className="text-sm font-medium appearance-none bg-white text-primary"
+            className="drive-settings-select"
           >
             <option value="date">Date</option>
             <option value="name">Name</option>
           </select>
         </div>
-        <div className="px-3 py-4 flex flex-row justify-between items-center border-b border-gray-secondary">
-          <p className="text-gray-primary">Order by</p>
+        <div className="drive-settings-row">
+          <label className="drive-settings-row__copy" htmlFor="file-order">
+            <h3>Sort direction</h3>
+            <p>Set the default ascending or descending order</p>
+          </label>
           <select
+            id="file-order"
             value={orderBy}
             onChange={orderByChange}
-            className="text-sm font-medium appearance-none bg-white text-primary"
+            className="drive-settings-select"
           >
             <option value="descending">Descending</option>
             <option value="ascending">Ascending</option>
           </select>
         </div>
-        <div className="px-3 py-4 flex flex-row justify-between items-center border-b border-gray-secondary">
-          <p className="text-gray-primary">Single click to enter folders</p>
+        <div className="drive-settings-row">
+          <label className="drive-settings-row__copy" htmlFor="folder-open">
+            <h3>Open folders with one click</h3>
+            <p>Otherwise, double-click to open a folder</p>
+          </label>
           <select
+            id="folder-open"
             value={singleClickFolders}
             onChange={singleClickFoldersChange}
-            className="text-sm font-medium appearance-none bg-white text-primary"
+            className="drive-settings-select"
           >
             <option value="disabled">Disabled</option>
             <option value="enabled">Enabled</option>
           </select>
         </div>
-        <div className="px-3 py-4 flex flex-row justify-between items-center border-b border-gray-secondary">
-          <p className="text-gray-primary">Load thumbnails</p>
+        <div className="drive-settings-row">
+          <label className="drive-settings-row__copy" htmlFor="thumbnails">
+            <h3>File thumbnails</h3>
+            <p>Show image and video previews when available</p>
+          </label>
           <select
+            id="thumbnails"
             value={loadThumbnails}
             onChange={loadThumbnailsChange}
-            className="text-sm font-medium appearance-none bg-white text-primary"
+            className="drive-settings-select"
           >
             <option value="enabled">Enabled</option>
             <option value="disabled">Disabled</option>
           </select>
         </div>
       </div>
-    </div>
+    </section>
   );
 };
 

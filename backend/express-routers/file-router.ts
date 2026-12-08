@@ -72,6 +72,8 @@ router.get(
   fileController.getQuickList
 );
 
+router.get("/file-service/storage-usage", auth, fileController.getStorageUsage);
+
 router.get(
   "/file-service/list",
   auth,

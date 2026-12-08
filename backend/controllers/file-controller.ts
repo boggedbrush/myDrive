@@ -237,6 +237,7 @@ class FileController {
       const trashMode = query.trashMode === "true";
       const mediaMode = query.mediaMode === "true";
       const mediaFilter = (query.mediaFilter as string) || "all";
+      const allFiles = query.allFiles === "true";
 
       const queryData: FileListQueryType = {
         userID,
@@ -248,11 +249,27 @@ class FileController {
         mediaMode,
         sortBy,
         mediaFilter,
+        allFiles,
       };
 
       const fileList = await fileService.getList(queryData, sortBy, limit);
 
       res.send(fileList);
+    } catch (e) {
+      next(e);
+    }
+  };
+
+  getStorageUsage = async (
+    req: RequestType,
+    res: Response,
+    next: NextFunction
+  ) => {
+    if (!req.user) return;
+
+    try {
+      const usage = await fileService.getStorageUsage(req.user._id);
+      res.send(usage);
     } catch (e) {
       next(e);
     }

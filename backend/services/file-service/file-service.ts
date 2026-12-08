@@ -11,6 +11,7 @@ import { FileInterface } from "../../models/file-model";
 import tempStorage from "../../tempStorage/tempStorage";
 import FolderService from "../folder-service/folder-service";
 import { FileListQueryType } from "../../types/file-types";
+import fs from "fs/promises";
 
 const fileDB = new FileDB();
 const folderDB = new FolderDB();
@@ -94,6 +95,25 @@ class MongoFileService {
     if (!quickList) throw new NotFoundError("Quick List Not Found Error");
 
     return quickList;
+  };
+
+  getStorageUsage = async (userID: string) => {
+    const myDrive = await fileDB.getStorageUsage(userID);
+    let used = myDrive;
+    let total: number | null = null;
+    let system = 0;
+    let free: number | null = null;
+
+    if (env.dbType === "fs" && env.fsDirectory) {
+      const storageStats = await fs.statfs(env.fsDirectory);
+      total = storageStats.blocks * storageStats.bsize;
+      used =
+        (storageStats.blocks - storageStats.bavail) * storageStats.bsize;
+      system = Math.max(0, used - myDrive);
+      free = Math.max(0, total - used);
+    }
+
+    return { used, total, system, myDrive, free };
   };
 
   getList = async (

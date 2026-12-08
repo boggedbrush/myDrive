@@ -131,33 +131,36 @@ const AddNewDropdown: React.FC<AddNewDropdownProps> = ({
       >
         <li>
           <div>
-            <a
-              className="flex items-center justify-start px-5 py-3 no-underline overflow-hidden text-sm bg-white hover:bg-white-hover"
+            <button
+              type="button"
+              className="flex w-full items-center justify-start px-5 py-3 no-underline overflow-hidden text-sm bg-white hover:bg-white-hover"
               onClick={triggerFileUpload}
             >
               <UploadFileIcon className="w-4 h-4 mr-2.5 text-primary" />
               <p className="text-sm">Upload Files</p>
-            </a>
+            </button>
           </div>
         </li>
         <li>
-          <a
-            className="flex items-center justify-start px-5 py-3 no-underline overflow-hidden text-sm bg-white hover:bg-white-hover"
+          <button
+            type="button"
+            className="flex w-full items-center justify-start px-5 py-3 no-underline overflow-hidden text-sm bg-white hover:bg-white-hover"
             onClick={createFolder}
           >
             <CreateFolderIcon className="w-4 h-4 mr-2.5 text-primary" />
             <p className="text-sm">Create Folder</p>
-          </a>
+          </button>
         </li>
         {supportsWebkitDirectory && (
           <li>
-            <a
-              className="flex items-center justify-start px-5 py-3 no-underline overflow-hidden text-sm bg-white hover:bg-white-hover"
+            <button
+              type="button"
+              className="flex w-full items-center justify-start px-5 py-3 no-underline overflow-hidden text-sm bg-white hover:bg-white-hover"
               onClick={triggerFolderUpload}
             >
               <FolderUploadIcon className="w-4 h-4 mr-2.5 text-primary" />
               <p className="text-sm">Upload Folder</p>
-            </a>
+            </button>
           </li>
         )}
       </ul>

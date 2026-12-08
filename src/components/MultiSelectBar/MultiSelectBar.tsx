@@ -6,7 +6,11 @@ import {
   restoreMultiAPI,
   trashMultiAPI,
 } from "../../api/filesAPI";
-import { useFiles, useQuickFiles } from "../../hooks/files";
+import {
+  useFiles,
+  useQuickFiles,
+  useStorageUsage,
+} from "../../hooks/files";
 import TrashIcon from "../../icons/TrashIcon";
 import Moveicon from "../../icons/MoveIcon";
 import {
@@ -38,6 +42,7 @@ const MultiSelectBar: React.FC = () => {
   const { refetch: refetchFiles } = useFiles(false);
   const { refetch: refetchFolders } = useFolders(false);
   const { refetch: refetchQuickFiles } = useQuickFiles(false);
+  const { refetch: refetchStorageUsage } = useStorageUsage(false);
 
   const { isTrash, isMedia } = useUtils();
 
@@ -90,6 +95,7 @@ const MultiSelectBar: React.FC = () => {
       refetchFiles();
       refetchFolders();
       refetchQuickFiles();
+      refetchStorageUsage();
       closeMultiSelect();
     } catch (e) {
       console.log("Error Trashing Items", e);
@@ -110,6 +116,7 @@ const MultiSelectBar: React.FC = () => {
       refetchFiles();
       refetchFolders();
       refetchQuickFiles();
+      refetchStorageUsage();
       closeMultiSelect();
     } catch (e) {
       console.log("Error Deleting Items", e);
@@ -129,6 +136,7 @@ const MultiSelectBar: React.FC = () => {
     refetchFiles();
     refetchFolders();
     refetchQuickFiles();
+    refetchStorageUsage();
     closeMultiSelect();
   };
 

@@ -48,6 +48,10 @@ export const getListValidationRules = [
     .optional()
     .isBoolean()
     .withMessage("Media Mode must be a boolean"),
+  query("allFiles")
+    .optional()
+    .isBoolean()
+    .withMessage("All Files must be a boolean"),
   query("sortBy").optional().isString().withMessage("Sort By must be a string"),
   middlewareValidationFunction,
 ];

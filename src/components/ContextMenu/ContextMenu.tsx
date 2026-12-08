@@ -28,6 +28,33 @@ export interface ContextMenuProps {
   stopPropagation?: () => void;
 }
 
+const ContextMenuItem = ({
+  label,
+  icon,
+  onClick,
+  danger = false,
+}: {
+  label: string;
+  icon: React.ReactNode;
+  onClick: () => void;
+  danger?: boolean;
+}) => (
+  <button
+    type="button"
+    role="menuitem"
+    className={classNames(
+      "drive-context-menu__item",
+      danger && "drive-context-menu__item--danger"
+    )}
+    onClick={onClick}
+  >
+    <span className="drive-context-menu__icon" aria-hidden="true">
+      {icon}
+    </span>
+    <span>{label}</span>
+  </button>
+);
+
 const ContextMenu: React.FC<ContextMenuProps> = memo((props) => {
   const [fixedCoords, setFixedCoords] = useState({
     X: 0,
@@ -140,6 +167,13 @@ const ContextMenu: React.FC<ContextMenuProps> = memo((props) => {
     setAnimate(true);
   }, []);
 
+  const showMultiSelect = !parentBarMode;
+  const showRename = !isTrash && !isMedia;
+  const showShare = !folderMode && !isTrash;
+  const showDownload = !isTrash;
+  const showMove = !isTrash && !isMedia;
+  const showSecondaryGroup = showMultiSelect || showShare || showMove;
+
   const outterWrapperClick = (e: React.MouseEvent<HTMLDivElement>) => {
     e.stopPropagation();
     if ((e.target as HTMLDivElement).id !== "context-wrapper") {
@@ -155,15 +189,20 @@ const ContextMenu: React.FC<ContextMenuProps> = memo((props) => {
       onClick={outterWrapperClick}
     >
       <div
-        onClick={stopPropagation}
+        onClick={(event) => {
+          event.stopPropagation();
+          stopPropagation?.();
+        }}
         ref={wrapperRef}
         className={classNames(
-          "fixed min-w-[215px] bg-white shadow-lg rounded-md z-50 animate-movement",
+          "drive-context-menu",
           {
-            "opacity-0": !animate,
-            "opacity-100": animate,
+            "drive-context-menu--hidden": !animate,
+            "drive-context-menu--visible": animate,
           }
         )}
+        role="menu"
+        aria-label="Item actions"
         style={
           fixedCoords.set
             ? {
@@ -173,80 +212,88 @@ const ContextMenu: React.FC<ContextMenuProps> = memo((props) => {
             : {}
         }
       >
-        <div>
-          {!parentBarMode && (
-            <div
-              onClick={() => onAction("multi-select")}
-              className="text-gray-primary flex flex-row p-4 hover:bg-white-hover hover:text-primary rounded-t-md"
-            >
-              <MultiSelectIcon className="w-5 h-5" />
-              <p className="ml-2.5 text-sm">Multi-select</p>
+        {!isTrash && (
+          <>
+            <div className="drive-context-menu__group">
+              {showDownload && (
+                <ContextMenuItem
+                  label="Download"
+                  icon={<DownloadIcon />}
+                  onClick={() => onAction("download")}
+                />
+              )}
+              {showRename && (
+                <ContextMenuItem
+                  label="Rename"
+                  icon={<RenameIcon />}
+                  onClick={() => onAction("rename")}
+                />
+              )}
             </div>
-          )}
-          {!isTrash && !isMedia && (
-            <div
-              onClick={() => onAction("rename")}
-              className="text-gray-primary flex flex-row p-4 hover:bg-white-hover hover:text-primary"
-            >
-              <RenameIcon className="w-5 h-5" />
-              <p className="ml-2.5 text-sm">Rename</p>
+
+            {showSecondaryGroup && (
+              <>
+                <div className="drive-context-menu__divider" />
+                <div className="drive-context-menu__group">
+                  {showMultiSelect && (
+                    <ContextMenuItem
+                      label="Multi-select"
+                      icon={<MultiSelectIcon />}
+                      onClick={() => onAction("multi-select")}
+                    />
+                  )}
+                  {showShare && (
+                    <ContextMenuItem
+                      label="Share"
+                      icon={<ShareIcon />}
+                      onClick={() => onAction("share")}
+                    />
+                  )}
+                  {showMove && (
+                    <ContextMenuItem
+                      label="Move"
+                      icon={<MoveIcon />}
+                      onClick={() => onAction("move")}
+                    />
+                  )}
+                </div>
+              </>
+            )}
+
+            <div className="drive-context-menu__divider" />
+            <div className="drive-context-menu__group">
+              <ContextMenuItem
+                label="Move to trash"
+                icon={<TrashIcon />}
+                onClick={() => onAction("trash")}
+              />
             </div>
-          )}
-          {!folderMode && !isTrash && (
-            <div
-              onClick={() => onAction("share")}
-              className="text-gray-primary flex flex-row p-4 hover:bg-white-hover hover:text-primary"
-            >
-              <ShareIcon className="w-5 h-5" />
-              <p className="ml-2.5 text-sm">Share</p>
-            </div>
-          )}
-          {!isTrash && (
-            <div
-              onClick={() => onAction("download")}
-              className="text-gray-primary flex flex-row p-4 hover:bg-white-hover hover:text-primary"
-            >
-              <DownloadIcon className="w-5 h-5" />
-              <p className="ml-2.5 text-sm">Download</p>
-            </div>
-          )}
-          {!isTrash && !isMedia && (
-            <div
-              onClick={() => onAction("move")}
-              className="text-gray-primary flex flex-row p-4 hover:bg-white-hover hover:text-primary"
-            >
-              <MoveIcon className="w-5 h-5" />
-              <p className="ml-2.5 text-sm">Move</p>
-            </div>
-          )}
-          {!isTrash && (
-            <div
-              onClick={() => onAction("trash")}
-              className="text-gray-primary flex flex-row p-4 hover:bg-white-hover hover:text-primary rounded-b-md"
-            >
-              <TrashIcon className="w-5 h-5" />
-              <p className="ml-2.5 text-sm">Trash</p>
-            </div>
-          )}
-          {isTrash && (
-            <div
+          </>
+        )}
+
+        {isTrash && (
+          <div className="drive-context-menu__group">
+            {showMultiSelect && (
+              <ContextMenuItem
+                label="Multi-select"
+                icon={<MultiSelectIcon />}
+                onClick={() => onAction("multi-select")}
+              />
+            )}
+            <ContextMenuItem
+              label="Restore"
+              icon={<RestoreIcon />}
               onClick={() => onAction("restore")}
-              className="text-gray-primary flex flex-row p-4 hover:bg-white-hover hover:text-primary"
-            >
-              <RestoreIcon className="w-5 h-5" />
-              <p className="ml-2.5 text-sm">Restore</p>
-            </div>
-          )}
-          {isTrash && (
-            <div
+            />
+            <div className="drive-context-menu__divider" />
+            <ContextMenuItem
+              label="Delete permanently"
+              icon={<TrashIcon />}
+              danger={true}
               onClick={() => onAction("delete")}
-              className="text-gray-primary flex flex-row p-4 hover:bg-white-hover hover:text-red-500 rounded-b-md"
-            >
-              <TrashIcon className="w-5 h-5" />
-              <p className="ml-2.5 text-sm">Delete</p>
-            </div>
-          )}
-        </div>
+            />
+          </div>
+        )}
       </div>
     </div>
   );

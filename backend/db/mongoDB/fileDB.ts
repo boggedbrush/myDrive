@@ -47,6 +47,15 @@ class DbUtil {
     return fileList;
   };
 
+  getStorageUsage = async (userID: string) => {
+    const [result] = await File.aggregate([
+      { $match: { "metadata.owner": userID } },
+      { $group: { _id: null, used: { $sum: "$length" } } },
+    ]);
+
+    return result?.used || 0;
+  };
+
   getList = async (
     queryData: FileListQueryType,
     sortBy: string,
@@ -356,8 +365,7 @@ class DbUtil {
           "metadata.parent": newParent,
           "metadata.parentList": newParentList,
         },
-      },
-      { new: true }
+      }
     );
   };
 

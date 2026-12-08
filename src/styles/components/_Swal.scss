@@ -13,3 +13,95 @@
 .swal2-cancel {
   background-color: red !important;
 }
+
+.drive-folder-dialog-backdrop.swal2-container {
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.swal2-popup.drive-folder-dialog {
+  width: min(408px, calc(100vw - 32px));
+  padding: 24px 24px 20px;
+  border: 0;
+  border-radius: 18px;
+  background: #131314;
+  color: #e8eaed;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.46);
+  font-family: inherit;
+  font-size: 16px !important;
+}
+
+.swal2-popup.drive-folder-dialog .drive-folder-dialog__title {
+  margin: 0 0 20px;
+  padding: 0;
+  color: #e8eaed;
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 32px;
+  text-align: left;
+}
+
+.swal2-popup.drive-folder-dialog .drive-folder-dialog__input {
+  width: 100%;
+  height: 56px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid #8e918f;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  color: #e8eaed;
+  font: inherit;
+  font-size: 18px;
+}
+
+.swal2-popup.drive-folder-dialog .drive-folder-dialog__input:focus {
+  border-color: #9aa0a6;
+  box-shadow: none;
+  outline: none;
+}
+
+.swal2-popup.drive-folder-dialog .drive-folder-dialog__input::selection {
+  background: #7d7f83;
+  color: #e8eaed;
+}
+
+.swal2-popup.drive-folder-dialog .drive-folder-dialog__actions {
+  width: 100%;
+  margin: 24px 0 0;
+  padding: 0;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.swal2-popup.drive-folder-dialog .drive-folder-dialog__button {
+  min-width: 72px;
+  height: 40px;
+  margin: 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 20px;
+  background: transparent !important;
+  color: #a8c7fa;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.swal2-popup.drive-folder-dialog .drive-folder-dialog__button:hover {
+  background: rgba(168, 199, 250, 0.1) !important;
+}
+
+.swal2-popup.drive-folder-dialog .drive-folder-dialog__button:focus-visible {
+  outline: 2px solid #a8c7fa;
+  outline-offset: 2px;
+}
+
+.swal2-popup.drive-folder-dialog .drive-folder-dialog__validation {
+  margin: 12px 0 0;
+  border-radius: 6px;
+  background: rgba(242, 139, 130, 0.12);
+  color: #f28b82;
+  font-size: 13px;
+  justify-content: flex-start;
+}

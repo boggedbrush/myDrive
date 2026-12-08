@@ -103,63 +103,85 @@ const SettingsPageAccount: React.FC<SettingsPageAccountProps> = ({
   };
 
   return (
-    <div>
+    <section
+      className="drive-settings-section"
+      aria-labelledby="account-settings-title"
+    >
       {showChangePasswordPopup && (
         <SettingsChangePasswordPopup
           closePopup={() => setShowChangePasswordPopup(false)}
         />
       )}
 
-      <div className="bg-white-hover p-3 flex items-center w-full rounded-md">
-        <p className="text-base">Account</p>
-      </div>
-      <div>
-        <div className="p-3 flex flex-row justify-between items-center border-b border-gray-secondary">
-          <p className="text-gray-primary">Email</p>
-          <p>{user.email}</p>
+      <header className="drive-settings-section__header">
+        <h2 id="account-settings-title">Account</h2>
+        <p>Manage your sign-in details and active sessions.</p>
+      </header>
+
+      <div className="drive-settings-group">
+        <div className="drive-settings-row">
+          <div className="drive-settings-row__copy">
+            <h3>Email address</h3>
+            <p>Used to sign in to myDrive</p>
+          </div>
+          <p className="drive-settings-row__value">{user.email}</p>
         </div>
         {"emailVerified" in user && !user.emailVerified && (
-          <div className="px-3 py-4 flex flex-row justify-between items-center border-b border-gray-secondary">
-            <p className="text-gray-primary">Email not verified</p>
-            {!user.emailVerified && (
-              <button
-                className="text-primary hover:text-primary-hover cursor-pointer"
-                onClick={resendEmailVerification}
-              >
-                Resend
-              </button>
-            )}
+          <div className="drive-settings-row">
+            <div className="drive-settings-row__copy">
+              <h3>Email verification</h3>
+              <p>Your email address has not been verified</p>
+            </div>
+            <button
+              type="button"
+              className="drive-settings-action"
+              onClick={resendEmailVerification}
+            >
+              Resend email
+            </button>
           </div>
         )}
-        <div className="px-3 py-4 flex flex-row justify-between items-center border-b border-gray-secondary">
-          <p className="text-gray-primary">Change password</p>
+        <div className="drive-settings-row">
+          <div className="drive-settings-row__copy">
+            <h3>Password</h3>
+            <p>Update your account password</p>
+          </div>
           <button
-            className="text-primary hover:text-primary-hover cursor-pointer"
+            type="button"
+            className="drive-settings-action"
             onClick={() => setShowChangePasswordPopup(true)}
           >
-            Change
+            Change password
           </button>
         </div>
-        <div className="px-3 py-4 flex flex-row justify-between items-center border-b border-gray-secondary">
-          <p className="text-gray-primary">Logout account</p>
+        <div className="drive-settings-row">
+          <div className="drive-settings-row__copy">
+            <h3>Current session</h3>
+            <p>Sign out on this device</p>
+          </div>
           <button
-            className="text-primary hover:text-primary-hover cursor-pointer"
+            type="button"
+            className="drive-settings-action"
             onClick={logoutClick}
           >
-            Logout
+            Sign out
           </button>
         </div>
-        <div className="px-3 py-4 flex flex-row justify-between items-center border-b border-gray-secondary">
-          <p className="text-gray-primary">Logout all sessions</p>
+        <div className="drive-settings-row">
+          <div className="drive-settings-row__copy">
+            <h3>All sessions</h3>
+            <p>Sign out on every device using this account</p>
+          </div>
           <button
-            className="text-primary hover:text-primary-hover cursor-pointer"
+            type="button"
+            className="drive-settings-action drive-settings-action--danger"
             onClick={logoutAllClick}
           >
-            Logout all
+            Sign out everywhere
           </button>
         </div>
       </div>
-    </div>
+    </section>
   );
 };
 

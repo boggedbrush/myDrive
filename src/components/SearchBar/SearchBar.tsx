@@ -103,46 +103,63 @@ const SearchBar = memo(() => {
 
   const searchTextPlaceholder = (() => {
     if (isMedia) {
-      return "Search Media";
+      return "Search in Media";
     } else if (isTrash) {
-      return "Search Trash";
+      return "Search in Trash";
     } else {
-      return "Search";
+      return "Search in myDrive";
     }
   })();
 
   return (
     <form
       onSubmit={onSearch}
-      className="w-full max-w-[700px] relative flex items-center justify-center flex-col"
+      className="drive-search w-full max-w-[633px] relative flex items-center justify-center flex-col"
       // @ts-ignore
       ref={wrapperRef}
     >
-      <div className="absolute left-1">
-        {searchText.length !== 0 && !isLoadingSearchSuggestions && (
-          <CloseIcon
-            className="w-5 h-5 ml-3 cursor-pointer text-primary hover:text-primary-hover"
-            onClick={resetState}
-          />
+      <div className="drive-search__leading absolute left-0">
+        {isLoadingSearchSuggestions ? (
+          <div className="spinner-small"></div>
+        ) : (
+          <button
+            type="submit"
+            className="drive-search__submit"
+            aria-label="Search"
+            title="Search"
+          >
+            <SearchIcon className="w-5 h-5" />
+          </button>
         )}
-        {isLoadingSearchSuggestions && <div className="spinner-small"></div>}
-        {searchText.length === 0 && <SearchIcon className="w-4 h-4 ml-3" />}
       </div>
+      {searchText.length !== 0 && !isLoadingSearchSuggestions && (
+        <div className="drive-search__trailing absolute right-0">
+          <button
+            type="button"
+            className="drive-search__clear"
+            aria-label="Clear search"
+            title="Clear search"
+            onClick={resetState}
+          >
+            <CloseIcon className="w-5 h-5" />
+          </button>
+        </div>
+      )}
       <input
         type="text"
         onChange={onChangeSearch}
         value={searchText}
         placeholder={searchTextPlaceholder}
-        className="w-full h-8 border border-gray-300 pl-11 pr-4 text-base text-black rounded-md"
+        className="drive-search__input w-full pl-14 pr-14 text-base"
         onFocus={onFocus}
         id="search-bar"
         autoComplete="off"
       />
       <div
         className={classNames(
-          "absolute left-0 top-8 bg-white shadow-xl rounded-md w-full max-h-[400px] overflow-y-scroll animate-movement",
+          "drive-search__suggestions absolute left-0 w-full max-h-[400px] overflow-y-scroll animate-movement",
           {
-            "border border-gray-secondary":
+            "drive-search__suggestions--open":
               showSuggestions && debouncedSearchText.length,
           }
         )}

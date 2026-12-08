@@ -11,8 +11,7 @@ import {
 } from "../../reducers/selected";
 import { useUtils } from "../../hooks/utils";
 import { FolderInterface } from "../../types/folders";
-import dayjs from "dayjs";
-import ClockIcon from "../../icons/ClockIcon";
+import ActionsIcon from "../../icons/ActionsIcon";
 
 interface FolderItemProps {
   folder: FolderInterface;
@@ -100,9 +99,9 @@ const FolderItem: React.FC<FolderItemProps> = memo((props) => {
   return (
     <div
       className={classNames(
-        "p-3 border border-gray-third rounded-md overflow-hidden cursor-pointer animate hover:border-primary",
+        "drive-folder-card cursor-pointer animate",
         {
-          "bg-primary": elementSelected || elementMultiSelected,
+          "drive-folder-card--selected": elementSelected || elementMultiSelected,
         }
       )}
       onClick={folderClick}
@@ -123,14 +122,9 @@ const FolderItem: React.FC<FolderItemProps> = memo((props) => {
         </div>
       )}
 
-      <div>
+      <div className="drive-folder-card__icon">
         <svg
-          className={classNames(
-            "w-10 h-10",
-            elementSelected || elementMultiSelected
-              ? "text-white"
-              : "text-[#3c85ee]"
-          )}
+          className="w-6 h-6"
           aria-hidden="true"
           focusable="false"
           data-prefix="fas"
@@ -146,38 +140,20 @@ const FolderItem: React.FC<FolderItemProps> = memo((props) => {
           ></path>
         </svg>
       </div>
-      <div
-        className={classNames(
-          "text-ellipsis block w-full animate",
-          elementSelected || elementMultiSelected
-            ? "bg-primary text-white"
-            : "bg-white text-gray-primary"
-        )}
-      >
-        <p
-          className={classNames(
-            "m-0 text-sm font-normal max-w-full overflow-hidden text-ellipsis whitespace-nowrap animate",
-            elementSelected || elementMultiSelected
-              ? "text-white"
-              : "text-black"
-          )}
-        >
+      <div className="drive-folder-card__body">
+        <p>
           {folder.name}
         </p>
-        <div className="flex flex-row items-center mt-1">
-          <ClockIcon className="h-4 w-4 mr-1" />
-          <p
-            className={classNames(
-              "m-0 font-normal max-w-full whitespace-nowrap text-xs animate",
-              elementSelected || elementMultiSelected
-                ? "text-white"
-                : "text-gray-primary"
-            )}
-          >
-            {dayjs(folder.createdAt).format("MM/DD/YY hh:mma")}
-          </p>
-        </div>
+        <span>in myDrive</span>
       </div>
+      <button
+        type="button"
+        className="drive-card-action"
+        aria-label={`Actions for ${folder.name}`}
+        onClick={onContextMenu}
+      >
+        <ActionsIcon />
+      </button>
     </div>
   );
 });

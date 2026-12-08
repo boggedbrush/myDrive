@@ -27,3 +27,4 @@ docker-variables.env
 dist-frontend/
 dist-backend/
 stats.html
+.local-data/

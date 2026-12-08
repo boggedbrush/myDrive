@@ -24,48 +24,54 @@ const Header = () => {
   return (
     <header
       id="header"
-      className="select-none border-b fixed top-0 left-0 w-full bg-white z-10"
+      className="drive-header select-none fixed top-0 left-0 w-full z-10"
     >
-      <div className="px-6 flex justify-between  items-center py-3">
-        <div className="items-center w-[260px] hidden desktopMode:flex">
-          <a
-            className="inline-flex items-center justify-center cursor-pointer"
-            onClick={() => navigate("/")}
+      <div className="drive-header__inner flex justify-between items-center">
+        <div className="drive-brand items-center w-[256px] hidden desktopMode:flex">
+          <button
+            type="button"
+            aria-label="Go to myDrive home"
+            className="drive-brand__button inline-flex items-center cursor-pointer"
+            onClick={() => navigate("/home")}
           >
-            <img className="w-8" src="/images/icon.png" alt="logo" />
-          </a>
+            <img
+              className="drive-brand__mark"
+              src="/images/icon.png"
+              alt=""
+            />
+            <span>myDrive</span>
+          </button>
         </div>
         {!isSettings && (
-          <div className="items-center flex desktopMode:hidden mr-4">
-            <div className="inline-flex items-center justify-center cursor-pointer">
+          <div className="items-center flex desktopMode:hidden mr-3">
+            <button
+              type="button"
+              id="menu-icon"
+              className="drive-icon-button"
+              aria-label={drawerOpen ? "Close navigation" : "Open navigation"}
+              onClick={drawerOpen ? closeDrawerClick : openDrawerClick}
+            >
               {drawerOpen ? (
-                <ChevronOutline
-                  id="menu-icon"
-                  onClick={closeDrawerClick}
-                  className="text-primary w-9 rotate-90"
-                />
+                <ChevronOutline id="menu-icon" className="w-6 rotate-90" />
               ) : (
-                <MenuIcon
-                  id="menu-icon"
-                  onClick={openDrawerClick}
-                  className="text-primary w-9"
-                />
+                <MenuIcon id="menu-icon" className="w-6" />
               )}
-            </div>
+            </button>
           </div>
         )}
         <SearchBar />
-        <div className="justify-end w-[260px] hidden desktopMode:flex">
-          <div>
-            <div>
-              <a
-                onClick={() => navigate("/settings")}
-                className="cursor-pointer"
-              >
-                <SettingsIconSolid className="w-6 h-6 text-gray-primary" />
-              </a>
-            </div>
-          </div>
+        <div className="drive-header__actions justify-end w-[270px] hidden desktopMode:flex">
+          {!isSettings && (
+            <button
+              type="button"
+              aria-label="Open settings"
+              title="Settings"
+              onClick={() => navigate("/settings")}
+              className="drive-icon-button"
+            >
+              <SettingsIconSolid className="w-6 h-6" />
+            </button>
+          )}
         </div>
       </div>
     </header>

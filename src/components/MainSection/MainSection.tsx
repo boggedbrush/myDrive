@@ -28,7 +28,7 @@ const MainSection = memo(() => {
 
   const { isMedia } = useUtils();
   return (
-    <div>
+    <div className="drive-layout">
       <div className="flex h-full">
         {isMediaSelected && (
           <PhotoViewerPopup file={popupModalItem} key={popupModalItem._id} />
@@ -40,7 +40,7 @@ const MainSection = memo(() => {
 
         {moveModalItemType && <MoverPopup />}
 
-        <div className="flex flex-row dynamic-height w-screen pt-12">
+        <div className="drive-layout__body flex flex-row dynamic-height w-screen">
           <LeftSection scrollDivRef={scrollDivRef} />
 
           {!isMedia ? (

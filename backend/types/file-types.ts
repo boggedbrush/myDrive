@@ -8,4 +8,5 @@ export interface FileListQueryType {
   mediaMode: boolean;
   sortBy: string;
   mediaFilter: string;
+  allFiles: boolean;
 }

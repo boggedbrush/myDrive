@@ -33,12 +33,13 @@ export const createFileQuery = ({
   mediaMode,
   sortBy,
   mediaFilter,
+  allFiles,
 }: FileListQueryType) => {
   const query: FileQueryInterface = { "metadata.owner": userID };
 
   if (search && search !== "") {
     query["filename"] = new RegExp(search, "i");
-  } else if (!mediaMode) {
+  } else if (!mediaMode && !allFiles) {
     query["metadata.parent"] = parent;
   }
 

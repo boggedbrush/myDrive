@@ -15,6 +15,7 @@ interface QueryKeyParams {
   trashMode?: boolean;
   mediaMode?: boolean;
   mediaFilter?: string;
+  allFiles?: boolean;
 }
 
 // GET
@@ -33,6 +34,7 @@ export const getFilesListAPI = async ({
       trashMode,
       mediaMode,
       mediaFilter,
+      allFiles,
     },
   ] = queryKey;
 
@@ -44,6 +46,7 @@ export const getFilesListAPI = async ({
     trashMode,
     mediaMode,
     mediaFilter,
+    allFiles,
   };
 
   if (pageParam?.startAtDate && pageParam?.startAtName) {
@@ -65,6 +68,17 @@ export const getQuickFilesListAPI = async () => {
     },
   });
   return response.data;
+};
+
+export const getStorageUsageAPI = async () => {
+  const response = await axios.get("/file-service/storage-usage");
+  return response.data as {
+    used: number;
+    total: number | null;
+    system: number;
+    myDrive: number;
+    free: number | null;
+  };
 };
 
 export const downloadFileAPI = async (fileID: string) => {

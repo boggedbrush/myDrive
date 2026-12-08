@@ -11,6 +11,8 @@ const sortBySwitch = (sortBy: string): SortBy => {
     return { uploadDate: 1 };
   } else if (sortBy === "alp_desc") {
     return { filename: -1 };
+  } else if (sortBy === "size_desc") {
+    return { "metadata.size": -1 };
   } else {
     return { filename: 1 };
   }
