@@ -4,14 +4,10 @@
  * plain HTTP (S3 REST API), so assertions never depend on the AWS SDK.
  *
  * Pointing the app at it: the backend's S3 client (db/connections/s3.ts)
- * takes only credentials from its env and no endpoint. With AWS SDK v2 the
- * endpoint and path-style addressing come from the SDK's global config,
- * which configureSdkEndpoint() sets before the app is loaded. That function
- * is the ONLY SDK-specific line in the tests: when the backend moves to AWS
- * SDK v3, replace it with whatever the new client needs to reach `endpoint`
- * with path-style addressing (v3 honours AWS_ENDPOINT_URL_S3; path style
- * needs forcePathStyle on the client). Every assertion in s3-storage.test.js
- * stays as it is.
+ * takes only credentials from its env and no endpoint. The AWS SDK v3
+ * client picks the endpoint up from AWS_ENDPOINT_URL_S3, which
+ * configureSdkEndpoint() sets before the app is loaded. That function is the
+ * ONLY SDK-specific code in the tests.
  */
 const fs = require("fs");
 const os = require("os");
@@ -74,8 +70,11 @@ const startS3 = async (bucket) => {
 
 /** SDK-specific: see the comment at the top of this file. */
 const configureSdkEndpoint = (endpoint) => {
+  // AWS SDK v3 reads the endpoint from AWS_ENDPOINT_URL_S3 when the client is
+  // created. The endpoint is a 127.0.0.1 address, which the SDK always
+  // addresses path-style (/<bucket>/<key>), as s3rver expects.
   process.env.AWS_ENDPOINT_URL_S3 = endpoint;
-  require("aws-sdk").config.update({ endpoint, s3ForcePathStyle: true, region: "us-east-1" });
+  process.env.AWS_REGION = "us-east-1";
 };
 
 module.exports = { startS3, configureSdkEndpoint };

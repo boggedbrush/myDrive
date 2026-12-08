@@ -116,7 +116,7 @@ class FolderController {
 
     try {
       const userID = req.user._id;
-      const folderID = req.params.id;
+      const folderID = req.params.id as string;
 
       const folder = await folderService.getFolderInfo(userID, folderID);
 

@@ -1,12 +1,11 @@
-import express, { Request, Response } from "express";
+import express, { NextFunction, Request, Response } from "express";
 import path from "path";
 import userRouter from "../express-routers/user-router";
 import fileRouter from "../express-routers/file-router";
 import folderRouter from "../express-routers/folder-router";
-import bodyParser from "body-parser";
 import https from "https";
 import fs from "fs";
-import helmet from "helmet";
+import { createSecurityHeaders } from "./security-headers";
 import busboy from "connect-busboy";
 import compression from "compression";
 import http from "http";
@@ -54,6 +53,11 @@ const parseTrustProxy = (value: string | undefined) => {
 };
 app.set("trust proxy", parseTrustProxy(env.trustProxy));
 
+// Express 5 parses query strings with the "simple" parser by default; the
+// API relies on the nested/array syntax of the "extended" (qs) one, e.g.
+// folderIDs[]=a&folderIDs[]=b.
+app.set("query parser", "extended");
+
 // The web app is served from this server's own origin (and through the
 // Vite proxy in development), so no CORS headers are sent by default.
 // CORS_ORIGINS lists other origins (comma-separated) that may call the API
@@ -66,18 +70,25 @@ if (corsOrigins.length) {
   app.use(cors({ origin: corsOrigins, credentials: true }));
 }
 app.use(cookieParser(env.passwordCookie));
-app.use(helmet());
+app.use(createSecurityHeaders(publicPath));
 app.use(compression());
+// JSON bodies are capped at express.json()'s default of 100kb (a larger one
+// is answered with 413 by the error handler).
 app.use(express.json());
 app.use(express.static(publicPath, { index: false }));
-app.use(bodyParser.json({ limit: "50mb" }));
 app.use(
-  bodyParser.urlencoded({
+  express.urlencoded({
     limit: "50mb",
     extended: true,
     parameterLimit: 50000,
   })
 );
+// Express 4 always gave handlers an object in req.body, even for requests
+// without a body (or a multipart one); Express 5 leaves it undefined.
+app.use((req: Request, _res: Response, next: NextFunction) => {
+  if (req.body === undefined) req.body = {};
+  next();
+});
 // app.use(requestIp.mw());
 
 app.use(
@@ -105,7 +116,7 @@ app.use(middlewareErrorHandler);
 //console.log("Node Enviroment Mode:", nodeMode);
 
 if (process.env.NODE_ENV === "production") {
-  app.get("*", (_: Request, res: Response) => {
+  app.get("/{*splat}", (_: Request, res: Response) => {
     res.sendFile(path.join(publicPath, "index.html"));
   });
 }

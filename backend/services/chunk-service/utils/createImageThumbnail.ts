@@ -3,7 +3,6 @@ import Thumbnail from "../../../models/thumbnail-model";
 import sharp from "sharp";
 import { FileInterface } from "../../../models/file-model";
 import { UserInterface } from "../../../models/user-model";
-import uuid from "uuid";
 import env from "../../../enviroment/env";
 import { createGenericParams } from "./storageHelper";
 import { S3Actions } from "../actions/S3-actions";
@@ -29,7 +28,7 @@ const processData = (
 
     let CIPHER_KEY = crypto.createHash("sha256").update(password!).digest();
 
-    const thumbnailFilename = uuid.v4();
+    const thumbnailFilename = crypto.randomUUID();
 
     const thumbnailIV = crypto.randomBytes(16);
 

@@ -141,7 +141,7 @@ docker run -d \
 
 > [!IMPORTANT]
 > Requirements
-> - Node.js 20.19 or newer
+> - Node.js 22.12 or newer
 > - MongoDB (Unless using a service like Atlas)
 > - FFMPEG (Optional, used for video thumbnails)
 > - build-essential package (If using linux)

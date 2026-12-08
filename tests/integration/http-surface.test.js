@@ -16,27 +16,29 @@ beforeAll(async () => {
   user = await harness.createUser({ email: "surface@example.com" });
 });
 
-// helmet 3 defaults, as set on every response. No CORS headers are sent
-// unless CORS_ORIGINS is set (see cors-allow-list.test.js).
+// helmet 8 headers (the Content-Security-Policy is checked separately), as set
+// on every response. Strict-Transport-Security keeps the max-age the app had
+// with helmet 3. No CORS headers are sent unless CORS_ORIGINS is set (see
+// cors-allow-list.test.js).
 const SECURITY_HEADERS = {
   "x-dns-prefetch-control": "off",
   "x-frame-options": "SAMEORIGIN",
   "strict-transport-security": "max-age=15552000; includeSubDomains",
   "x-download-options": "noopen",
   "x-content-type-options": "nosniff",
-  "x-xss-protection": "1; mode=block",
+  "x-xss-protection": "0",
+  "cross-origin-opener-policy": "same-origin",
+  "origin-agent-cluster": "?1",
+  "referrer-policy": "no-referrer",
+  "x-permitted-cross-domain-policies": "none",
 };
 
-// Headers that helmet 4+ adds by default; none of them is sent today.
+// Not sent: files and thumbnails must stay loadable from a frontend on a
+// CORS_ORIGINS origin (no Cross-Origin-Resource-Policy, as with helmet 3).
 const ABSENT_HEADERS = [
   "x-powered-by",
-  "content-security-policy",
-  "cross-origin-opener-policy",
   "cross-origin-resource-policy",
   "cross-origin-embedder-policy",
-  "origin-agent-cluster",
-  "referrer-policy",
-  "x-permitted-cross-domain-policies",
   "access-control-allow-origin",
   "access-control-allow-credentials",
 ];

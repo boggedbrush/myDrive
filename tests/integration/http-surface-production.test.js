@@ -25,23 +25,36 @@ beforeAll(async () => {
   await harness.startApp();
 });
 
+// helmet 8 headers (see http-surface.test.js); the CSP is checked below.
 const SECURITY_HEADERS = {
   "x-dns-prefetch-control": "off",
   "x-frame-options": "SAMEORIGIN",
   "strict-transport-security": "max-age=15552000; includeSubDomains",
   "x-download-options": "noopen",
   "x-content-type-options": "nosniff",
-  "x-xss-protection": "1; mode=block",
+  "x-xss-protection": "0",
+  "cross-origin-opener-policy": "same-origin",
+  "origin-agent-cluster": "?1",
+  "referrer-policy": "no-referrer",
+  "x-permitted-cross-domain-policies": "none",
 };
 
 describe("SPA shell", () => {
-  test("GET / serves index.html through the fallback, with helmet 3 headers and no CSP", async () => {
+  test("GET / serves index.html through the fallback, with helmet headers and a CSP that allows its inline script", async () => {
     const res = await request().get("/");
     expect(res.status).toBe(200);
-    expect(res.headers["content-type"]).toBe("text/html; charset=UTF-8");
+    expect(res.headers["content-type"]).toBe("text/html; charset=utf-8");
     expect(res.headers).toMatchObject(SECURITY_HEADERS);
     expect(res.headers["access-control-allow-origin"]).toBeUndefined();
-    expect(res.headers["content-security-policy"]).toBeUndefined();
+    const csp = res.headers["content-security-policy"];
+    expect(csp).toBeDefined();
+    // The one inline script of index.html is allowed by hash, not by 'unsafe-inline'.
+    const inline = [...indexHtml.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)];
+    expect(inline).toHaveLength(1);
+    const hash = require("crypto").createHash("sha256").update(inline[0][1]).digest("base64");
+    expect(csp).toContain(`script-src 'self' 'sha256-${hash}';`);
+    expect(csp).not.toMatch(/script-src[^;]*unsafe-/);
+    expect(csp).not.toContain("upgrade-insecure-requests");
     expect(res.headers["x-powered-by"]).toBeUndefined();
     expect(res.headers["cache-control"]).toBe("public, max-age=0");
     expect(res.text).toBe(indexHtml);
@@ -65,7 +78,7 @@ describe("SPA shell", () => {
     const asset = fs.readdirSync(path.join(DIST_FRONTEND, "assets")).find((f) => f.endsWith(".js"));
     const res = await request().get(`/assets/${asset}`);
     expect(res.status).toBe(200);
-    expect(res.headers["content-type"]).toBe("application/javascript; charset=UTF-8");
+    expect(res.headers["content-type"]).toBe("text/javascript; charset=utf-8");
     expect(res.headers).toMatchObject(SECURITY_HEADERS);
   });
 

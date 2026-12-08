@@ -139,16 +139,19 @@ export interface UserInterface extends Document {
 const maxAgeAccess = 60 * 1000 * 20 + 1000 * 60;
 const maxAgeRefresh = 60 * 1000 * 60 * 24 * 30 + 1000 * 60;
 
+// A numeric string with no unit is read as milliseconds by jsonwebtoken (a
+// number would be seconds): the tokens' lifetimes are the maxAge* values
+// above in ms. The cast only satisfies the typings, which expect a unit.
+type ExpiresIn = NonNullable<jwt.SignOptions["expiresIn"]>;
+
 const maxAgeAccessStreamVideo = 60 * 1000 * 60 * 24;
 
-userSchema.pre("save", async function (this: any, next: any) {
+userSchema.pre("save", async function (this: any) {
   const user = this;
 
   if (user.isModified("password")) {
     user.password = await bcrypt.hash(user.password, 8);
   }
-
-  next();
 });
 
 // Compared against when the email is unknown, so that an unknown email
@@ -207,7 +210,7 @@ userSchema.methods.generateAuthTokenStreamVideo = async function (
   let accessTokenStreamVideo = jwt.sign(
     { _id: user._id.toString(), iv, time },
     env.passwordAccess!,
-    { expiresIn: maxAgeAccessStreamVideo.toString() }
+    { expiresIn: maxAgeAccessStreamVideo.toString() as ExpiresIn }
   );
 
   const encryptionKey = user.getEncryptionKey();
@@ -254,12 +257,12 @@ userSchema.methods.generateAuthToken = async function (
   };
 
   let accessToken = jwt.sign({ user: userObj, iv, sid }, env.passwordAccess!, {
-    expiresIn: maxAgeAccess.toString(),
+    expiresIn: maxAgeAccess.toString() as ExpiresIn,
   });
   let refreshToken = jwt.sign(
     { _id: user._id.toString(), iv, time, sid },
     env.passwordRefresh!,
-    { expiresIn: maxAgeRefresh.toString() }
+    { expiresIn: maxAgeRefresh.toString() as ExpiresIn }
   );
 
   const encryptionKey = user.getEncryptionKey();

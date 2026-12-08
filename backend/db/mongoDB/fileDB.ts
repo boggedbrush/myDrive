@@ -1,6 +1,7 @@
 import mongoose from "../connections/mongoose";
 import { ObjectId } from "mongodb";
-import File from "../../models/file-model";
+import { QueryFilter } from "mongoose";
+import File, { FileInterface } from "../../models/file-model";
 import { createFileQuery } from "../../utils/createQuery";
 import { FileListQueryType } from "../../types/file-types";
 import sortBySwitch from "../../utils/sortBySwitch";
@@ -70,14 +71,14 @@ class DbUtil {
     const queryObj = createFileQuery(queryData);
 
     if (sortBy.includes("alp_")) {
-      const fileList = await File.find(queryObj)
+      const fileList = await File.find(queryObj as QueryFilter<FileInterface>)
         .collation({ locale: "en", strength: 2 })
         .sort(formattedSortBy)
         .limit(limit);
 
       return fileList;
     } else {
-      const fileList = await File.find(queryObj)
+      const fileList = await File.find(queryObj as QueryFilter<FileInterface>)
         .sort(formattedSortBy)
         .limit(limit);
 
@@ -146,7 +147,7 @@ class DbUtil {
         },
         $unset: { "metadata.processingFile": null },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     return file;
@@ -167,7 +168,7 @@ class DbUtil {
         },
         $unset: { "metadata.processingFile": null },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     return file;
@@ -182,7 +183,7 @@ class DbUtil {
           "metadata.thumbnailID": thumbnailID,
         },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     return file;
@@ -205,7 +206,7 @@ class DbUtil {
     const file = await File.findOneAndUpdate(
       { _id: new ObjectId(fileID), "metadata.owner": userID },
       { $unset: { "metadata.linkType": "", "metadata.link": "" } },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     return file;
@@ -251,7 +252,7 @@ class DbUtil {
         $set: { "metadata.trashed": true, "metadata.trashedAt": date },
         $unset: { "metadata.trashedWith": "" },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     return file;
@@ -274,7 +275,7 @@ class DbUtil {
         },
         $unset: { "metadata.trashedAt": "", "metadata.trashedWith": "" },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     return file;

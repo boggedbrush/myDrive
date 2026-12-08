@@ -5,7 +5,6 @@ import sharp from "sharp";
 import { FileInterface } from "../../../models/file-model";
 import { UserInterface } from "../../../models/user-model";
 import fs from "fs";
-import uuid from "uuid";
 import env from "../../../enviroment/env";
 import { ObjectId } from "mongodb";
 import File from "../../../models/file-model";
@@ -28,7 +27,7 @@ const tempCreateVideoThumbnail = (
 
     let CIPHER_KEY = crypto.createHash("sha256").update(password!).digest();
 
-    const thumbnailFilename = uuid.v4();
+    const thumbnailFilename = crypto.randomUUID();
 
     const readStreamParams = createGenericParams({
       filePath: file.metadata.filePath,
@@ -93,7 +92,7 @@ const tempCreateVideoThumbnail = (
               "metadata.isVideo": true,
             },
           },
-          { new: true }
+          { returnDocument: "after" }
         );
 
         await attemptToRemoveTempDirectory();

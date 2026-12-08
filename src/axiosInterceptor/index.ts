@@ -1,5 +1,5 @@
 import axios from "axios";
-import uuid from "uuid";
+import { v4 as uuidv4 } from "uuid";
 import getBackendURL from "../utils/getBackendURL";
 
 let browserIDCheck = localStorage.getItem("browser-id");
@@ -19,7 +19,7 @@ const axios3 = axios.create({ baseURL: getBackendURL() });
 axiosRetry.interceptors.request.use(
   (config) => {
     if (!browserIDCheck) {
-      browserIDCheck = uuid.v4();
+      browserIDCheck = uuidv4();
       localStorage.setItem("browser-id", browserIDCheck);
     }
 
@@ -56,7 +56,7 @@ axiosRetry.interceptors.response.use(
       }
 
       if (!browserIDCheck) {
-        browserIDCheck = uuid.v4();
+        browserIDCheck = uuidv4();
         localStorage.setItem("browser-id", browserIDCheck);
       }
 

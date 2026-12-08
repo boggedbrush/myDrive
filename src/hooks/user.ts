@@ -1,11 +1,11 @@
 import { useCallback, useEffect } from "react";
 import { getAccessToken } from "../api/userAPI";
-import uuid from "uuid";
+import { v4 as uuidv4 } from "uuid";
 
 const useAccessTokenHandler = () => {
   const refreshAccessToken = useCallback(async () => {
     try {
-      const browserID = localStorage.getItem("browser-id") || uuid.v4();
+      const browserID = localStorage.getItem("browser-id") || uuidv4();
       if (!localStorage.getItem("browser-id")) {
         localStorage.setItem("browser-id", browserID);
       }

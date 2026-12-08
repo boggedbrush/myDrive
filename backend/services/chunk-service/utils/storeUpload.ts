@@ -1,6 +1,5 @@
 import { Readable, Transform } from "stream";
 import crypto from "crypto";
-import uuid from "uuid";
 import { UserInterface } from "../../../models/user-model";
 import { FileMetadateInterface } from "../../../models/file-model";
 import ForbiddenError from "../../../utils/ForbiddenError";
@@ -63,7 +62,7 @@ export const storeEncryptedUpload = (
 
   if (!password) throw new ForbiddenError("Invalid Encryption Key");
 
-  const randomFilenameID = uuid.v4();
+  const randomFilenameID = crypto.randomUUID();
   const initVect = crypto.randomBytes(16);
   const CIPHER_KEY = crypto.createHash("sha256").update(password).digest();
   const cipher = crypto.createCipheriv("aes256", CIPHER_KEY, initVect);

@@ -1,5 +1,6 @@
 import Folder, { FolderInterface } from "../../models/folder-model";
 import { ObjectId } from "mongodb";
+import { QueryFilter } from "mongoose";
 import { FolderListQueryType } from "../../types/folder-types";
 import { createFolderQuery } from "../../utils/createQuery";
 import sortBySwitch from "../../utils/sortBySwitchFolder";
@@ -9,7 +10,9 @@ import escapeRegExp from "../../utils/escapeRegExp";
  * Folder ids in parentList are stored as strings, but documents written by
  * older versions may hold ObjectIds; match both.
  */
-const idVariants = (folderID: string) =>
+// Typed any[]: the model declares parentList as string[], which is what new
+// data holds; the ObjectId variant only exists to match older data.
+const idVariants = (folderID: string): any[] =>
   ObjectId.isValid(folderID)
     ? [folderID, new ObjectId(folderID)]
     : [folderID];
@@ -49,7 +52,7 @@ class DbUtil {
 
     const sortByQuery = sortBySwitch(sortBy);
 
-    const folderList = await Folder.find(query).sort(sortByQuery);
+    const folderList = await Folder.find(query as QueryFilter<FolderInterface>).sort(sortByQuery);
 
     return folderList;
   };

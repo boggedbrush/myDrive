@@ -1,4 +1,4 @@
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 
 # Install build dependencies
 RUN apk add --no-cache python3 make g++ ffmpeg && \
@@ -15,7 +15,7 @@ RUN npm run build
 # Remove dev dependencies
 RUN npm prune --production
 
-FROM node:20-alpine
+FROM node:22-alpine
 
 ENV FS_DIRECTORY=/data/
 ENV TEMP_DIRECTORY=/temp/

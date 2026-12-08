@@ -15,7 +15,7 @@ const config = {
   testMatch: ["**/*.test.js"],
 
   // Run dist-backend exactly as Node runs it in production: no Babel pass over
-  // the code under test (the root .babelrc exists for the frontend only).
+  // the code under test.
   transform: {},
 
   globalSetup: "<rootDir>/tests/utils/global-setup.js",

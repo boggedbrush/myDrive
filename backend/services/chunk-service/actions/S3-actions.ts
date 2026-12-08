@@ -4,6 +4,19 @@ import { GenericParams, IStorageActions } from "../store-types";
 import internal, { EventEmitter } from "stream";
 import { PassThrough } from "stream";
 import stream from "stream";
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  S3ServiceException,
+} from "@aws-sdk/client-s3";
+import { Upload } from "@aws-sdk/lib-storage";
+
+const isNotFound = (err: unknown) =>
+  err instanceof S3ServiceException &&
+  (err.name === "NoSuchKey" ||
+    err.name === "NotFound" ||
+    err.$metadata?.httpStatusCode === 404);
 
 class S3Actions implements IStorageActions {
   getAuth() {
@@ -13,10 +26,7 @@ class S3Actions implements IStorageActions {
   createReadStream(params: GenericParams): internal.Readable {
     if (!params.Key) throw new Error("S3 not configured");
     const { s3Storage, bucket } = this.getAuth();
-    const s3ReadableStream = s3Storage
-      .getObject({ Key: params.Key, Bucket: bucket })
-      .createReadStream();
-    return s3ReadableStream;
+    return this.getObjectStream(s3Storage, bucket, params.Key);
   }
 
   createReadStreamWithRange(
@@ -27,67 +37,91 @@ class S3Actions implements IStorageActions {
     if (!params.Key) throw new Error("S3 not configured");
     const range = `bytes=${start}-${end}`;
     const { s3Storage, bucket } = this.getAuth();
-    const s3ReadableStream = s3Storage
-      .getObject({ Key: params.Key, Bucket: bucket, Range: range })
-      .createReadStream();
-    return s3ReadableStream;
+    return this.getObjectStream(s3Storage, bucket, params.Key, range);
+  }
+
+  /**
+   * A readable stream of the object (or of a byte range of it) that can be
+   * returned right away: the request is sent in the background and its body
+   * is piped in. Request errors (a missing key, an invalid range, network
+   * errors) are emitted as 'error' on the returned stream, and destroying the
+   * stream cancels the request.
+   */
+  private getObjectStream(
+    s3Storage: typeof s3,
+    bucket: string,
+    key: string,
+    range?: string
+  ): internal.Readable {
+    const out = new PassThrough();
+    const abortController = new AbortController();
+    let body: internal.Readable | undefined;
+
+    out.on("close", () => {
+      abortController.abort();
+      body?.destroy();
+    });
+
+    s3Storage
+      .send(
+        new GetObjectCommand({ Key: key, Bucket: bucket, Range: range }),
+        { abortSignal: abortController.signal }
+      )
+      .then((response) => {
+        if (out.destroyed) {
+          (response.Body as internal.Readable | undefined)?.destroy();
+          return;
+        }
+        body = response.Body as internal.Readable;
+        body.on("error", (err) => out.destroy(err));
+        body.pipe(out);
+      })
+      .catch((err) => {
+        if (!out.destroyed) out.destroy(err);
+      });
+
+    return out;
   }
 
   /** Deletes the object. An object that is already gone counts as deleted. */
-  removeChunks(params: GenericParams) {
-    return new Promise<void>((resolve, reject) => {
-      if (!params.Key) {
-        // No object was ever recorded for this item.
-        resolve();
-        return;
-      }
-      const { s3Storage, bucket } = this.getAuth();
-      s3Storage.deleteObject({ Key: params.Key, Bucket: bucket }, (err) => {
-        if (err && err.code !== "NoSuchKey" && err.statusCode !== 404) {
-          reject(err);
-          return;
-        }
-        resolve();
-      });
-    });
+  async removeChunks(params: GenericParams) {
+    // No object was ever recorded for this item.
+    if (!params.Key) return;
+    const { s3Storage, bucket } = this.getAuth();
+    try {
+      await s3Storage.send(
+        new DeleteObjectCommand({ Key: params.Key, Bucket: bucket })
+      );
+    } catch (err) {
+      if (!isNotFound(err)) throw err;
+    }
   }
   /** Whether the object exists. */
-  exists(params: GenericParams) {
-    return new Promise<boolean>((resolve, reject) => {
-      if (!params.Key) return resolve(false);
-      const { s3Storage, bucket } = this.getAuth();
-      s3Storage.headObject({ Key: params.Key, Bucket: bucket }, (err) => {
-        if (!err) return resolve(true);
-        if (err.code === "NotFound" || err.statusCode === 404) {
-          return resolve(false);
-        }
-        reject(err);
-      });
-    });
+  async exists(params: GenericParams) {
+    if (!params.Key) return false;
+    const { s3Storage, bucket } = this.getAuth();
+    try {
+      await s3Storage.send(
+        new HeadObjectCommand({ Key: params.Key, Bucket: bucket })
+      );
+      return true;
+    } catch (err) {
+      if (isNotFound(err)) return false;
+      throw err;
+    }
   }
   /** The 16 stored bytes at `start` (the CBC IV for the next block). */
-  getPrevIV(params: GenericParams, start: number) {
-    return new Promise<Buffer>((resolve, reject) => {
-      if (!params.Key) {
-        reject(new Error("S3 not configured"));
-        return;
-      }
-      const { s3Storage, bucket } = this.getAuth();
-      const range = `bytes=${start}-${start + 15}`;
+  async getPrevIV(params: GenericParams, start: number) {
+    if (!params.Key) throw new Error("S3 not configured");
+    const { s3Storage, bucket } = this.getAuth();
+    const range = `bytes=${start}-${start + 15}`;
 
-      const chunks: Buffer[] = [];
-      const stream = s3Storage
-        .getObject({ Key: params.Key, Bucket: bucket, Range: range })
-        .createReadStream();
-
-      stream.on("data", (data) => chunks.push(data as Buffer));
-      stream.on("error", reject);
-      stream.on("end", () => {
-        const iv = Buffer.concat(chunks);
-        if (iv.length !== 16) reject(new Error("Stored file is too short"));
-        else resolve(iv);
-      });
-    });
+    const response = await s3Storage.send(
+      new GetObjectCommand({ Key: params.Key, Bucket: bucket, Range: range })
+    );
+    const iv = Buffer.from(await response.Body!.transformToByteArray());
+    if (iv.length !== 16) throw new Error("Stored file is too short");
+    return iv;
   }
   createWriteStream = (
     params: GenericParams,
@@ -99,16 +133,17 @@ class S3Actions implements IStorageActions {
 
     const { s3Storage, bucket } = this.getAuth();
 
-    s3Storage.upload(
-      { Bucket: bucket, Body: passThrough, Key: randomID },
-      (err) => {
-        if (err) {
-          emitter.emit("error", err);
-          return;
-        }
-        emitter.emit("finish");
-      }
-    );
+    // Multipart upload of a stream of unknown length (5 MB parts, up to 4 in
+    // flight: the defaults of the previous SDK's managed upload).
+    new Upload({
+      client: s3Storage,
+      params: { Bucket: bucket, Body: passThrough, Key: randomID },
+    })
+      .done()
+      .then(
+        () => emitter.emit("finish"),
+        (err) => emitter.emit("error", err)
+      );
 
     return { writeStream: passThrough, emitter };
   };

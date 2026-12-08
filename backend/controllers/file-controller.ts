@@ -47,7 +47,7 @@ class FileController {
     }
     try {
       const user = req.user;
-      const id = req.params.id;
+      const id = req.params.id as string;
 
       await this.chunkService.getThumbnail(user, id, res);
     } catch (e: unknown) {
@@ -65,7 +65,7 @@ class FileController {
     }
     try {
       const user = req.user;
-      const fileID = req.params.id;
+      const fileID = req.params.id as string;
 
       await this.chunkService.getFullThumbnail(user, fileID, res);
     } catch (e: unknown) {
@@ -100,8 +100,8 @@ class FileController {
     next: NextFunction
   ) => {
     try {
-      const ID = req.params.id;
-      const tempToken = req.params.tempToken;
+      const ID = req.params.id as string;
+      const tempToken = req.params.tempToken as string;
 
       await this.chunkService.getPublicDownload(ID, tempToken, res);
     } catch (e: unknown) {
@@ -115,7 +115,7 @@ class FileController {
     }
 
     try {
-      const id = req.params.id;
+      const id = req.params.id as string;
       const userID = req.user._id;
 
       const file = await fileService.removeLink(userID, id);
@@ -132,7 +132,7 @@ class FileController {
     }
 
     try {
-      const fileID = req.params.id;
+      const fileID = req.params.id as string;
       const userID = req.user._id;
 
       const { file, token } = await fileService.makePublic(userID, fileID);
@@ -149,8 +149,8 @@ class FileController {
     next: NextFunction
   ) => {
     try {
-      const id = req.params.id;
-      const tempToken = req.params.tempToken;
+      const id = req.params.id as string;
+      const tempToken = req.params.tempToken as string;
 
       const file = await fileService.getPublicInfo(id, tempToken);
 
@@ -170,7 +170,7 @@ class FileController {
     }
 
     try {
-      const id = req.params.id;
+      const id = req.params.id as string;
       const userID = req.user._id;
 
       const { file, token } = await fileService.makeOneTimePublic(userID, id);
@@ -187,7 +187,7 @@ class FileController {
     }
 
     try {
-      const fileID = req.params.id;
+      const fileID = req.params.id as string;
       const userID = req.user._id;
 
       const file = await fileService.getFileInfo(userID, fileID);
@@ -341,7 +341,7 @@ class FileController {
 
     try {
       const user = req.user;
-      const fileID = req.params.id;
+      const fileID = req.params.id as string;
       const headers = req.headers;
 
       await this.chunkService.streamVideo(user, fileID, headers, res);
@@ -361,7 +361,7 @@ class FileController {
 
     try {
       const user = req.user;
-      const fileID = req.params.id;
+      const fileID = req.params.id as string;
 
       await this.chunkService.downloadFile(user, fileID, res);
     } catch (e: unknown) {

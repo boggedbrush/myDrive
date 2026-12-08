@@ -29,8 +29,8 @@ jobs:
             - name: Set up Node.js
               uses: actions/setup-node@v4
               with:
-                  # Matches the Docker image (node:20-alpine) and engines in package.json.
-                  node-version: 20
+                  # Matches the Docker image (node:22-alpine) and engines in package.json.
+                  node-version: 22
                   cache: npm
 
             - name: Cache MongoDB binary for tests
