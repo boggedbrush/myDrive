@@ -5,7 +5,7 @@ import getBackendURL from "../utils/getBackendURL";
 let browserIDCheck = localStorage.getItem("browser-id");
 
 const sleep = () => {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     setTimeout(() => {
       resolve(true);
     }, 150);
@@ -39,9 +39,9 @@ axiosRetry.interceptors.response.use(
   },
   (error) => {
     return new Promise((resolve, reject) => {
-      let originalRequest = error.config;
+      const originalRequest = error.config;
 
-      if (error.response.status !== 401) {
+      if (error.response?.status !== 401) {
         return reject(error);
       }
 
@@ -70,21 +70,20 @@ axiosRetry.interceptors.response.use(
             },
           }
         )
-        .then((cookieResponse) => {
+        .then(() => {
           // We need to sleep before requesting again, if not I believe
           // The old request will still be open and it will not make a
           // Brand new request sometimes, so it will log users out
           // But adding a sleep function seems to fix this.
           return sleep();
         })
-        .then((sleepres) => {
+        .then(() => {
           return axios3(originalRequest);
         })
         .then((response) => {
           resolve(response);
         })
-        .catch((e) => {
-          //console.log("error");
+        .catch(() => {
           return reject(error);
         });
     });

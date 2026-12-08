@@ -6,13 +6,11 @@ import {
   setMultiSelectMode,
   setPopupSelect,
 } from "../../reducers/selected";
-import mobilecheck from "../../utils/mobileCheck";
 import classNames from "classnames";
 import { useContextMenu } from "../../hooks/contextMenu";
 import ContextMenu from "../ContextMenu/ContextMenu";
-import PlayButtonIcon from "../../icons/PlayIcon";
 import getBackendURL from "../../utils/getBackendURL";
-import AlertIcon from "../../icons/AlertIcon";
+import { Icon } from "../ui";
 
 type MediaItemType = {
   file: FileInterface;
@@ -20,17 +18,11 @@ type MediaItemType = {
 
 const MediaItem: React.FC<MediaItemType> = memo(({ file }) => {
   const [thumbnailError, setThumbnailError] = useState(false);
-  const elementSelected = useAppSelector((state) => {
-    if (state.selected.mainSection.type !== "file") return false;
-    return state.selected.mainSection.id === file._id;
-  });
-  const elementMultiSelected = useAppSelector((state) => {
-    if (!state.selected.multiSelectMode) return false;
-    const selected = state.selected.multiSelectMap[file._id];
-    return selected && selected.type === "file";
-  });
-  const multiSelectMode = useAppSelector(
-    (state) => state.selected.multiSelectMode
+  const selected = useAppSelector(
+    (state) => !!state.selected.multiSelectMap[file._id]
+  );
+  const selecting = useAppSelector(
+    (state) => state.selected.multiSelectCount > 0
   );
   const {
     onContextMenu,
@@ -41,56 +33,70 @@ const MediaItem: React.FC<MediaItemType> = memo(({ file }) => {
     clickStopPropagation,
     ...contextMenuState
   } = useContextMenu();
-  const lastSelected = useRef(0);
+  const pointerType = useRef("mouse");
   const dispatch = useAppDispatch();
   const thumbnail = `${getBackendURL()}/file-service/thumbnail/${
     file.metadata.thumbnailID
   }`;
+  const item = { type: "file" as const, id: file._id, file, folder: null };
 
-  // TODO: See if we can memoize this and remove any
+  const open = () => dispatch(setPopupSelect({ type: "file", file }));
+  const toggle = () => dispatch(setMultiSelectMode([item]));
+
+  // Same model as the file browser: click selects, double click opens,
+  // Ctrl/Cmd click adds; on touch a tap opens, or toggles while selecting.
   const mediaItemClick = (e: React.MouseEvent<HTMLDivElement, MouseEvent>) => {
-    const multiSelectKey = e.metaKey || e.ctrlKey;
-    if (multiSelectMode || multiSelectKey) {
-      dispatch(
-        setMultiSelectMode([
-          {
-            type: "file",
-            id: file._id,
-            file: file,
-            folder: null,
-          },
-        ])
-      );
+    if (e.metaKey || e.ctrlKey) return toggle();
+    if (pointerType.current === "touch") {
+      if (selecting) toggle();
+      else open();
       return;
     }
-    const currentDate = Date.now();
+    dispatch(setMainSelect(item));
+  };
 
-    if (!elementSelected) {
-      // dispatch(startSetSelectedItem(file._id, true, true));
-      dispatch(
-        setMainSelect({ file, id: file._id, type: "file", folder: null })
-      );
-      lastSelected.current = Date.now();
-      return;
-    }
+  const toggleSelect = (e: React.SyntheticEvent) => {
+    e.stopPropagation();
+    toggle();
+  };
 
-    const isMobile = mobilecheck();
-
-    if (isMobile || currentDate - lastSelected.current < 1500) {
-      dispatch(setPopupSelect({ type: "file", file }));
-    }
-
-    lastSelected.current = Date.now();
+  const openMenu = (e: React.MouseEvent) => {
+    if (!selected) dispatch(setMainSelect(item));
+    onContextMenu(e);
   };
 
   return (
     <div
-      className={classNames("h-[100px] bg-black cursor-pointer relative", {
-        "border-4 border-[#3c85ee]": elementSelected || elementMultiSelected,
+      className={classNames("media-tile", {
+        "media-tile--selected": selected,
+        "media-tile--selecting": selecting,
       })}
+      role="button"
+      tabIndex={0}
+      aria-label={`${file.metadata.isVideo ? "Video" : "Photo"} ${file.filename}`}
+      aria-pressed={selected}
+      onPointerDown={(e) => (pointerType.current = e.pointerType || "mouse")}
       onClick={mediaItemClick}
-      onContextMenu={onContextMenu}
-      onTouchStart={onTouchStart}
+      onDoubleClick={(e) => {
+        if (e.metaKey || e.ctrlKey || pointerType.current === "touch") return;
+        open();
+      }}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === "Enter") {
+          e.preventDefault();
+          open();
+        } else if (e.key === " ") {
+          e.preventDefault();
+          toggleSelect(e);
+        }
+      }}
+      onContextMenu={openMenu}
+      onTouchStart={(e) =>
+        onTouchStart(e, () => {
+          if (!selected) dispatch(setMainSelect(item));
+        })
+      }
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
     >
@@ -104,23 +110,40 @@ const MediaItem: React.FC<MediaItemType> = memo(({ file }) => {
           />
         </div>
       )}
-      {file.metadata.isVideo && !thumbnailError && (
-        <div className="w-full h-full absolute flex justify-center items-center text-white">
-          <PlayButtonIcon className="w-[50px] h-[50px]" />
-        </div>
+      <div className="media-tile__frame">
+        {!thumbnailError && (
+          <img
+            className="media-tile__image disable-force-touch"
+            src={thumbnail}
+            alt=""
+            loading="lazy"
+            draggable={false}
+            onError={() => setThumbnailError(true)}
+          />
+        )}
+        {thumbnailError && (
+          <div className="media-tile__error" title="Couldn't load thumbnail">
+            <Icon name="error" size={28} />
+          </div>
+        )}
+        <div className="media-tile__scrim" aria-hidden="true" />
+      </div>
+      {file.metadata.isVideo && (
+        <span className="media-tile__badge" aria-hidden="true">
+          <Icon name="play" size={16} filled />
+        </span>
       )}
-      {!thumbnailError && (
-        <img
-          className="object-cover h-full w-full disable-force-touch"
-          src={thumbnail}
-          onError={() => setThumbnailError(true)}
-        />
-      )}
-      {thumbnailError && (
-        <div className="w-full h-full flex justify-center items-center">
-          <AlertIcon className="w-7 h-7 text-red-500" />
-        </div>
-      )}
+      <button
+        type="button"
+        className="media-tile__check"
+        aria-label={selected ? "Deselect" : "Select"}
+        aria-pressed={selected}
+        tabIndex={-1}
+        onClick={toggleSelect}
+        onDoubleClick={(e) => e.stopPropagation()}
+      >
+        <Icon name="check" size={16} />
+      </button>
     </div>
   );
 });

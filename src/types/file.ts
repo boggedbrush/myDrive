@@ -21,23 +21,3 @@ export interface FileInterface {
     trashed?: boolean;
   };
 }
-interface example {
-  selectedRightSectionItem: {
-    folder?: {
-      id: string;
-      name: string;
-    };
-    file?: {
-      id: string;
-      filename: string;
-    };
-  };
-  popupFile: {
-    id: string;
-    filename: string;
-  };
-  selectedItem: {
-    type: string;
-    id: string;
-  };
-}

@@ -1,11 +1,15 @@
 import {
+  InfiniteData,
   UseInfiniteQueryResult,
   UseQueryResult,
   useInfiniteQuery,
   useQuery,
-} from "react-query";
-import { useParams } from "react-router-dom";
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useParams } from "react-router";
 import {
+  FilesPageParam,
+  QueryKeyParams,
   getFilesListAPI,
   getQuickFilesListAPI,
   getStorageUsageAPI,
@@ -16,90 +20,92 @@ import { useAppDispatch, useAppSelector } from "./store";
 import { useUtils } from "./utils";
 import { FileInterface } from "../types/file";
 import { v4 as uuid } from "uuid";
-import axiosNonInterceptor from "axios";
+import axiosNonInterceptor, { AxiosProgressEvent } from "axios";
 import {
   addFileUploadCancelToken,
   removeFileUploadCancelToken,
 } from "../utils/cancelTokenManager";
-import debounce from "lodash/debounce";
+import debounce from "../utils/debounce";
 import { addUpload, editUpload } from "../reducers/uploader";
 import { uploadFolderAPI } from "../api/foldersAPI";
-import { useFolders } from "./folders";
+import { invalidateDriveQueries } from "./itemMutations";
 
 export const useFiles = (enabled = true) => {
   const params = useParams();
   // TODO: Remove any
-  const sortBy = useAppSelector((state) => state.filter.sortBy);
+  const browserSortBy = useAppSelector((state) => state.filter.sortBy);
+  const mediaSortBy = useAppSelector((state) => state.filter.mediaSortBy);
   const mediaFilter = useAppSelector((state) => state.filter.mediaFilter);
   const { isTrash, isMedia, isRecent, isStorage } = useUtils();
+  const sortBy = isMedia ? mediaSortBy : browserSortBy;
   const limit = isMedia || isStorage ? 100 : 50;
   const effectiveSortBy = isRecent
     ? "date_desc"
     : isStorage
-    ? "size_desc"
-    : sortBy;
-  const filesReactQuery: UseInfiniteQueryResult<FileInterface[]> =
-    useInfiniteQuery(
-      [
-        "files",
-        {
-          parent: params.id || "/",
-          search: params.query || "",
-          sortBy: effectiveSortBy,
-          limit,
-          trashMode: isTrash,
-          mediaMode: isMedia,
-          mediaFilter: mediaFilter,
-          allFiles: isRecent || isStorage,
-        },
-      ],
-      getFilesListAPI,
+      ? "size_desc"
+      : sortBy;
+  const filesReactQuery: UseInfiniteQueryResult<
+    InfiniteData<FileInterface[], FilesPageParam | null>
+  > = useInfiniteQuery({
+    queryKey: [
+      "files",
       {
-        getNextPageParam: (lastPage, pages) => {
-          const lastElement = lastPage[lastPage.length - 1];
-          const hasPageWithoutMaxItemLength = pages.some(
-            (page) => page.length < limit
-          );
-          if (!lastElement || hasPageWithoutMaxItemLength) return undefined;
-          if (isStorage) return undefined;
-          return {
-            startAtDate: lastElement.uploadDate,
-            startAtName: lastElement.filename,
-          };
-        },
-        getPreviousPageParam: (firstPage, pages) => {
-          const firstElement = firstPage[0];
-          if (!firstElement) return undefined;
-          return {
-            startAtDate: firstElement.uploadDate,
-            startAtName: firstElement.filename,
-          };
-        },
-        enabled,
-        refetchOnWindowFocus: false,
-        refetchOnReconnect: false,
-      }
-    );
+        parent: params.id || "/",
+        search: params.query || "",
+        sortBy: effectiveSortBy,
+        limit,
+        trashMode: isTrash,
+        mediaMode: isMedia,
+        mediaFilter: mediaFilter,
+        allFiles: isRecent || isStorage,
+      },
+    ] as [string, QueryKeyParams],
+    queryFn: getFilesListAPI,
+    initialPageParam: null as FilesPageParam | null,
+    getNextPageParam: (lastPage, pages): FilesPageParam | undefined => {
+      const lastElement = lastPage[lastPage.length - 1];
+      const hasPageWithoutMaxItemLength = pages.some(
+        (page) => page.length < limit,
+      );
+      if (!lastElement || hasPageWithoutMaxItemLength) return undefined;
+      if (isStorage) return undefined;
+      return {
+        startAtDate: lastElement.uploadDate,
+        startAtName: lastElement.filename,
+      };
+    },
+    getPreviousPageParam: (firstPage): FilesPageParam | undefined => {
+      const firstElement = firstPage[0];
+      if (!firstElement) return undefined;
+      return {
+        startAtDate: firstElement.uploadDate,
+        startAtName: firstElement.filename,
+      };
+    },
+    enabled,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
 
   return { ...filesReactQuery };
 };
 
 export const useQuickFiles = (enabled = true) => {
-  const quickFilesQuery: UseQueryResult<FileInterface[]> = useQuery(
-    "quickFiles",
-    getQuickFilesListAPI,
-    {
-      enabled,
-      refetchOnWindowFocus: false,
-      refetchOnReconnect: false,
-    }
-  );
+  const quickFilesQuery: UseQueryResult<FileInterface[]> = useQuery({
+    queryKey: ["quickFiles"],
+    queryFn: getQuickFilesListAPI,
+    enabled,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
 
   return { ...quickFilesQuery };
 };
 
 export const useStorageUsage = (enabled = true) => {
-  return useQuery("storageUsage", getStorageUsageAPI, {
+  return useQuery({
+    queryKey: ["storageUsage"],
+    queryFn: getStorageUsageAPI,
     enabled,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -108,8 +114,8 @@ export const useStorageUsage = (enabled = true) => {
 
 export const useSearchSuggestions = (searchText: string) => {
   const { isTrash, isMedia } = useUtils();
-  const searchQuery = useQuery(
-    [
+  const searchQuery = useQuery({
+    queryKey: [
       "search",
       {
         searchText,
@@ -117,9 +123,9 @@ export const useSearchSuggestions = (searchText: string) => {
         mediaMode: isMedia,
       },
     ],
-    getSuggestedListAPI,
-    { enabled: searchText.length !== 0 }
-  );
+    queryFn: getSuggestedListAPI,
+    enabled: searchText.length !== 0,
+  });
 
   return { ...searchQuery };
 };
@@ -127,14 +133,10 @@ export const useSearchSuggestions = (searchText: string) => {
 export const useUploader = () => {
   const dispatch = useAppDispatch();
   const params = useParams();
-  const { refetch: refetchFiles } = useFiles(false);
-  const { refetch: refetchQuickFiles } = useQuickFiles(false);
-  const { refetch: refetchStorageUsage } = useStorageUsage(false);
-  const { refetch: refetchFolders } = useFolders(false);
+  const queryClient = useQueryClient();
+  const refreshLists = () => invalidateDriveQueries(queryClient);
 
-  const debounceDispatch = debounce(dispatch, 200);
-
-  const uploadFiles = (files: FileList) => {
+  const uploadFiles = (files: FileList | File[]) => {
     for (let i = 0; i < files.length; i++) {
       const parent = params.id || "/";
 
@@ -146,14 +148,18 @@ export const useUploader = () => {
 
       addFileUploadCancelToken(currentID, source);
 
+      // One debounced progress update per file, cancelled when it settles so a
+      // late update cannot overwrite the final state.
+      const debounceDispatch = debounce(dispatch, 200);
+
       const config = {
         headers: {
           "Content-Type": "multipart/form-data",
           "Transfere-Encoding": "chunked",
         },
-        onUploadProgress: (progressEvent: ProgressEvent<EventTarget>) => {
+        onUploadProgress: (progressEvent: AxiosProgressEvent) => {
           const currentProgress = Math.round(
-            (progressEvent.loaded / progressEvent.total) * 100
+            (progressEvent.loaded / (progressEvent.total || progressEvent.loaded || 1)) * 100,
           );
 
           if (currentProgress !== 100) {
@@ -161,7 +167,7 @@ export const useUploader = () => {
               editUpload({
                 id: currentID,
                 updateData: { progress: currentProgress },
-              })
+              }),
             );
           }
         },
@@ -177,7 +183,7 @@ export const useUploader = () => {
           canceled: false,
           size: currentFile.size,
           type: "file",
-        })
+        }),
       );
 
       const data = new FormData();
@@ -190,31 +196,31 @@ export const useUploader = () => {
 
       uploadFileAPI(data, config)
         .then(() => {
+          debounceDispatch.cancel();
           dispatch(
             editUpload({
               id: currentID,
               updateData: { completed: true, progress: 100 },
-            })
+            }),
           );
           removeFileUploadCancelToken(currentID);
-          refetchFiles();
-          refetchQuickFiles();
-          refetchStorageUsage();
+          refreshLists();
         })
         .catch((e) => {
+          debounceDispatch.cancel();
           console.log("Error uploading file", e);
           dispatch(
             editUpload({
               id: currentID,
               updateData: { canceled: true },
-            })
+            }),
           );
           removeFileUploadCancelToken(currentID);
         });
     }
   };
 
-  const uploadFolder = (files: FileList) => {
+  const uploadFolder = (files: FileList | File[]) => {
     const data = new FormData();
 
     const parent = params.id || "/";
@@ -233,7 +239,7 @@ export const useUploader = () => {
           type: currentFile.type,
           path: currentFile.webkitRelativePath,
           index: i,
-        })
+        }),
       );
     }
 
@@ -246,7 +252,6 @@ export const useUploader = () => {
 
     for (let i = 0; i < files.length; i++) {
       const currentFile = files[i];
-      console.log("current file", currentFile.webkitRelativePath);
       data.append("file", currentFile, i.toString());
     }
 
@@ -272,7 +277,7 @@ export const useUploader = () => {
         canceled: false,
         size: 100,
         type: "folder",
-      })
+      }),
     );
 
     uploadFolderAPI(data, config)
@@ -281,13 +286,10 @@ export const useUploader = () => {
           editUpload({
             id: currentID,
             updateData: { completed: true, progress: 100 },
-          })
+          }),
         );
         removeFileUploadCancelToken(currentID);
-        refetchFiles();
-        refetchQuickFiles();
-        refetchStorageUsage();
-        refetchFolders();
+        refreshLists();
       })
       .catch((e) => {
         console.log("Error uploading folder", e);
@@ -295,7 +297,7 @@ export const useUploader = () => {
           editUpload({
             id: currentID,
             updateData: { canceled: true },
-          })
+          }),
         );
         removeFileUploadCancelToken(currentID);
       });

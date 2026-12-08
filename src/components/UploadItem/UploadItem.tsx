@@ -1,66 +1,79 @@
 import { connect } from "react-redux";
-import React, { memo } from "react";
+import React from "react";
+import classNames from "classnames";
 import { getCancelToken } from "../../utils/cancelTokenManager";
-import CloseIcon from "../../icons/CloseIcon";
-import CheckCircleIcon from "../../icons/CheckCircleIcon";
-import AlertIcon from "../../icons/AlertIcon";
 import { UploadItemType } from "../../reducers/uploader";
+import { CircularProgress, FileTypeIcon, Icon, IconButton } from "../ui";
 
 const UploadItem: React.FC<UploadItemType> = (props) => {
   const { completed, canceled, progress, name, id, type } = props;
-  const cancelToken = getCancelToken(id);
 
   const cancelUpload = () => {
-    cancelToken.cancel();
+    getCancelToken(id)?.cancel();
   };
 
-  const ProgressIcon = memo(() => {
-    if (completed) {
-      return <CheckCircleIcon className="w-[20px] h-[20px] text-green-600" />;
-    } else if (canceled) {
-      return <AlertIcon className="w-[20px] h-[20px] text-red-600" />;
-    } else {
-      return (
-        <CloseIcon
-          className="w-[20px] h-[20px] cursor-pointer"
-          onClick={cancelUpload}
-        />
-      );
-    }
-  });
-
-  const ProgressBar = memo(() => {
-    if (completed) {
-      return <div className="custom-progress-success"></div>;
-    } else if (canceled) {
-      return <div className="custom-progress-failed"></div>;
-    } else if (type === "file") {
-      return (
-        <progress className="custom-progress" value={progress} max="100" />
-      );
-    } else {
-      return <progress className="custom-progress indeterminate" />;
-    }
-  });
+  const inProgress = !completed && !canceled;
+  const status = completed
+    ? "Upload complete"
+    : canceled
+    ? "Upload failed or cancelled"
+    : "Uploading";
 
   return (
-    <div className="relative p-[20px] flex justify-between items-start hover:bg-[#f6f5fd]">
-      <div className="w-full">
-        <div className="flex justify-between items-center mb-1">
-          <div className="mr-[30px]">
-            <p className="text-[15px] leading-[18px] font-medium max-w-[160px] overflow-hidden whitespace-nowrap text-ellipsis">
-              {name}
-            </p>
-          </div>
-          <div>
-            <ProgressIcon />
-          </div>
-        </div>
-        <div>
-          <ProgressBar />
-        </div>
-      </div>
-    </div>
+    <li
+      className={classNames("upload-item", {
+        "upload-item--active": inProgress,
+      })}
+    >
+      {type === "folder" ? (
+        <FileTypeIcon kind="folder" size={24} />
+      ) : (
+        <FileTypeIcon filename={name} size={24} />
+      )}
+      <span className="upload-item__name" title={name}>
+        {name}
+      </span>
+      <span className="upload-item__status" title={status}>
+        {completed && (
+          <Icon
+            name="check-circle"
+            filled
+            size={24}
+            className="upload-item__done"
+            title={status}
+          />
+        )}
+        {canceled && !completed && (
+          <Icon
+            name="error"
+            filled
+            size={24}
+            className="upload-item__failed"
+            title={status}
+          />
+        )}
+        {inProgress && (
+          <>
+            <span className="upload-item__progress">
+              <CircularProgress
+                size={24}
+                strokeWidth={3}
+                value={type === "file" ? progress : undefined}
+                aria-label="Uploading"
+              />
+            </span>
+            <IconButton
+              icon="close"
+              label="Cancel upload"
+              size="sm"
+              iconSize={20}
+              className="upload-item__cancel"
+              onClick={cancelUpload}
+            />
+          </>
+        )}
+      </span>
+    </li>
   );
 };
 

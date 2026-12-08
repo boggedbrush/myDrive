@@ -1,8 +1,30 @@
-* {
+// =============================================================================
+// Base element styles.
+// Tailwind's preflight (in theme.css) already resets margins, borders etc.
+// =============================================================================
+
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
-html {
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--color-background);
+  color: var(--color-on-surface);
+  font: var(--type-body-medium);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  height: 100dvh;
+  width: 100vw;
+  overflow: hidden;
 }
 
 input[type="text"],
@@ -12,35 +34,49 @@ textarea {
   -webkit-appearance: none;
 }
 
-body {
-  height: 100dvh;
-  width: 100vw;
-  overflow: hidden;
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
 }
 
-button {
+button:not(:disabled) {
   cursor: pointer;
 }
 
 button:disabled {
   cursor: default;
 }
-body,
-html {
-  margin: 0px;
-  padding: 0px;
-  & input[type="text"],
-  & input[type="submit"] {
-    outline: none;
-  }
-}
-body {
-  & * {
-    box-sizing: border-box;
-    font-family: sans-serif;
-  }
+
+// Visible focus ring everywhere for keyboard users.
+:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
 }
 
-.dynamic-height {
-  height: 100dvh;
+::selection {
+  background: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+}
+
+.disable-force-touch {
+  -webkit-touch-callout: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  // The snackbar's (hidden) progress bar is its auto-dismiss timer: its
+  // animation must keep its real duration or snackbars vanish at once.
+  *:not(.Toastify__progress-bar),
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    // No transitions at all: a 0.01ms duration would still apply to every
+    // property (transition-property defaults to all), so elements that turn
+    // from visibility:hidden to visible could not take focus in that frame.
+    transition: none !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }

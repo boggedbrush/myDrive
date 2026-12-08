@@ -1,65 +1,146 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import classNames from "classnames";
 import { useAppDispatch, useAppSelector } from "../../hooks/store";
-import { deleteVideoTokenAPI, getVideoTokenAPI } from "../../api/filesAPI";
-import CloseIcon from "../../icons/CloseIcon";
-import ActionsIcon from "../../icons/ActionsIcon";
-import { useContextMenu } from "../../hooks/contextMenu";
-import ContextMenu from "../ContextMenu/ContextMenu";
+import {
+  deleteVideoTokenAPI,
+  downloadFileAPI,
+  getVideoTokenAPI,
+} from "../../api/filesAPI";
 import {
   resetPopupSelect,
   setMainSelect,
   setPopupSelect,
 } from "../../reducers/selected";
-import CircleLeftIcon from "../../icons/CircleLeftIcon";
-import CircleRightIcon from "../../icons/CircleRightIcon";
 import { useFiles, useQuickFiles } from "../../hooks/files";
 import { FileInterface } from "../../types/file";
-import { InfiniteData } from "react-query";
-import { getFileColor, getFileExtension } from "../../utils/files";
-import Spinner from "../Spinner/Spinner";
-import { toast } from "react-toastify";
 import getBackendURL from "../../utils/getBackendURL";
-import classNames from "classnames";
+import { Button, CircularProgress, Icon, IconButton } from "../ui";
+import PreviewOverlay, { useIsMobile } from "../PreviewOverlay/PreviewOverlay";
+import { overlayCovered } from "../../utils/overlay";
 
 interface PhotoViewerPopupProps {
   file: FileInterface;
 }
 
+const MIN_SCALE = 1;
+const MAX_SCALE = 8;
+const SWIPE_DISTANCE = 60;
+
+const isMediaFile = (f: FileInterface) =>
+  f.metadata.hasThumbnail || f.metadata.isVideo;
+
 const PhotoViewerPopup: React.FC<PhotoViewerPopupProps> = memo((props) => {
   const { file } = props;
+  const isVideo = file.metadata.isVideo;
   const [video, setVideo] = useState("");
   const [isVideoLoading, setIsVideoLoading] = useState(false);
-  const [isThumbnailLoading, setIsThumbnailLoading] = useState(
-    file.metadata.hasThumbnail && !file.metadata.isVideo
+  const [videoError, setVideoError] = useState(false);
+  const [isImageLoading, setIsImageLoading] = useState(
+    file.metadata.hasThumbnail && !isVideo
   );
-  const [thumbnailError, setThumbnailError] = useState(false);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [imageError, setImageError] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [endReached, setEndReached] = useState(false);
+  const [scale, setScale] = useState(1);
+  const [pos, setPos] = useState({ x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const lastVideoEl = useRef<HTMLVideoElement | null>(null);
+  const setVideoEl = useCallback((node: HTMLVideoElement | null) => {
+    if (node) lastVideoEl.current = node;
+  }, []);
+  const loadingNextPage = useRef(false);
+  const scaleRef = useRef(1);
+  const posRef = useRef({ x: 0, y: 0 });
+  scaleRef.current = scale;
+  posRef.current = pos;
+
   const type = useAppSelector((state) => state.selected.popupModal.type)!;
   const thumbnailURL = `${getBackendURL()}/file-service/full-thumbnail/${
     file._id
   }`;
-  const finalLastPageLoaded = useRef(false);
-  const loadingNextPage = useRef(false);
   const { data: quickFiles } = useQuickFiles(false);
-  const { data: files, fetchNextPage } = useFiles(false);
+  const { data: files, fetchNextPage, hasNextPage } = useFiles(false);
   const dispatch = useAppDispatch();
-  const {
-    onContextMenu,
-    closeContextMenu,
-    onTouchStart,
-    onTouchMove,
-    onTouchEnd,
-    clickStopPropagation,
-    ...contextMenuState
-  } = useContextMenu();
+  const isMobile = useIsMobile();
 
-  const fileExtension = getFileExtension(file.filename, 3);
+  // ---- Previous / next --------------------------------------------------
 
-  const imageColor = getFileColor(file.filename);
+  const siblings = useMemo(() => {
+    const list =
+      type === "quick-item" ? quickFiles ?? [] : files?.pages.flat() ?? [];
+    return list.filter(isMediaFile);
+  }, [type, quickFiles, files]);
+  const index = siblings.findIndex((f) => f._id === file._id);
+  const prevItem = index > 0 ? siblings[index - 1] : undefined;
+  const nextItem = index >= 0 ? siblings[index + 1] : undefined;
+  const canFetchMore = type !== "quick-item" && !!hasNextPage && !endReached;
+  const showPrev = !!prevItem;
+  const showNext = !!nextItem || canFetchMore;
+
+  const selectItem = (item: FileInterface) => {
+    dispatch(
+      setPopupSelect({
+        type: type === "quick-item" ? "quick-item" : "file",
+        file: item,
+      })
+    );
+    dispatch(
+      setMainSelect({
+        file: item,
+        id: item._id,
+        type: "file",
+        folder: null,
+      })
+    );
+  };
+
+  const goToPreviousItem = () => {
+    if (prevItem) selectItem(prevItem);
+  };
+
+  const goToNextItem = async () => {
+    if (nextItem) {
+      selectItem(nextItem);
+      return;
+    }
+    if (type === "quick-item" || !canFetchMore || loadingNextPage.current) {
+      return;
+    }
+    loadingNextPage.current = true;
+    try {
+      const response = await fetchNextPage();
+      const pages = response.data?.pages;
+      if (!pages) return;
+      const filtered = pages.flat().filter(isMediaFile);
+      const current = filtered.findIndex((f) => f._id === file._id);
+      const fetched = filtered[current + 1];
+      if (fetched) selectItem(fetched);
+      else setEndReached(true);
+    } finally {
+      loadingNextPage.current = false;
+    }
+  };
+
+  const closePhotoViewer = () => {
+    dispatch(resetPopupSelect());
+  };
+
+  // ---- Video (stream token flow) ----------------------------------------
 
   const getVideo = useCallback(async () => {
     try {
       setIsVideoLoading(true);
+      setVideoError(false);
       setVideo("");
       await getVideoTokenAPI();
       const videoURL = `${getBackendURL()}/file-service/stream-video/${
@@ -69,309 +150,379 @@ const PhotoViewerPopup: React.FC<PhotoViewerPopupProps> = memo((props) => {
       setIsVideoLoading(false);
     } catch (e) {
       console.log("Error getting video", e);
-      toast.error("Error getting video");
+      setIsVideoLoading(false);
+      setVideoError(true);
     }
   }, [file._id]);
 
-  const cleanUpVideo = useCallback(async () => {
-    if (!file.metadata.isVideo || !videoRef.current) return;
-
-    deleteVideoTokenAPI();
-
-    videoRef.current.pause();
-    videoRef.current.src = "";
-    setVideo("");
-  }, [file._id, deleteVideoTokenAPI]);
-
-  const findPrevFilesItem = (newFiles?: InfiniteData<FileInterface[]>) => {
-    if (newFiles) {
-      if (!newFiles?.pages) return 0;
-      const filesFiltered = newFiles.pages
-        .flat()
-        .filter(
-          (currentFile) =>
-            currentFile.metadata.hasThumbnail || currentFile.metadata.isVideo
-        );
-      const index = filesFiltered.findIndex(
-        (currentFile) => currentFile._id === file._id
-      );
-      const prevItem = filesFiltered[index - 1];
-      return prevItem;
-    } else {
-      if (!files?.pages) return 0;
-      const filesFiltered = files.pages
-        .flat()
-        .filter(
-          (currentFile) =>
-            currentFile.metadata.hasThumbnail || currentFile.metadata.isVideo
-        );
-      const index = filesFiltered.findIndex(
-        (currentFile) => currentFile._id === file._id
-      );
-      const prevItem = filesFiltered[index - 1];
-      return prevItem;
-    }
-  };
-
-  const goToPreviousItem = async () => {
-    if (type === "quick-item") {
-      if (!quickFiles?.length) return 0;
-      const filteredQuickFiles = quickFiles.filter(
-        (currentFile) =>
-          currentFile.metadata.hasThumbnail || currentFile.metadata.isVideo
-      );
-      const index = filteredQuickFiles.findIndex(
-        (currentFile) => currentFile._id === file._id
-      );
-      const prevItem = filteredQuickFiles[index - 1];
-      if (prevItem) {
-        dispatch(setPopupSelect({ type: "quick-item", file: prevItem }));
-        dispatch(
-          setMainSelect({
-            file: prevItem,
-            id: prevItem._id,
-            type: "file",
-            folder: null,
-          })
-        );
-      }
-    } else {
-      if (!files?.pages) return 0;
-      const prevItem = findPrevFilesItem();
-      if (prevItem) {
-        dispatch(setPopupSelect({ type: "file", file: prevItem }));
-        dispatch(
-          setMainSelect({
-            file: prevItem,
-            id: prevItem._id,
-            type: "file",
-            folder: null,
-          })
-        );
-      }
-      // TODO: Perhaps implement this if needed in the future
-      //   else {
-      //     console.log("fetch prev");
-      //     const response = await fetchPreviousPage();
-      //     if (!response.data?.pages) return;
-      //     const fetchedPrevItem = findPrevFilesItem(response.data);
-      //     if (fetchedPrevItem) {
-      //       dispatch(setPopupSelect({ type: "file", file: fetchedPrevItem }));
-      //     }
-      //   }
-    }
-  };
-
-  const findNextFilesItem = (newFiles?: InfiniteData<FileInterface[]>) => {
-    if (newFiles) {
-      if (!newFiles?.pages) return 0;
-      const filesFiltered = newFiles.pages
-        .flat()
-        .filter(
-          (currentFile) =>
-            currentFile.metadata.hasThumbnail || currentFile.metadata.isVideo
-        );
-      const index = filesFiltered.findIndex(
-        (currentFile) => currentFile._id === file._id
-      );
-      const nextItem = filesFiltered[index + 1];
-      return nextItem;
-    } else {
-      if (!files?.pages) return 0;
-      const filesFiltered = files.pages
-        .flat()
-        .filter(
-          (currentFile) =>
-            currentFile.metadata.hasThumbnail || currentFile.metadata.isVideo
-        );
-      const index = filesFiltered.findIndex(
-        (currentFile) => currentFile._id === file._id
-      );
-      const nextItem = filesFiltered[index + 1];
-      return nextItem;
-    }
-  };
-
-  const goToNextItem = async () => {
-    if (type === "quick-item") {
-      if (!quickFiles?.length) return;
-      const filteredQuickFiles = quickFiles.filter(
-        (currentFile) =>
-          currentFile.metadata.hasThumbnail || currentFile.metadata.isVideo
-      );
-      const index = filteredQuickFiles.findIndex(
-        (currentFile) => currentFile._id === file._id
-      );
-      const nextItem = filteredQuickFiles[index + 1];
-      if (nextItem) {
-        dispatch(setPopupSelect({ type: "quick-item", file: nextItem }));
-        dispatch(
-          setMainSelect({
-            file: nextItem,
-            id: nextItem._id,
-            type: "file",
-            folder: null,
-          })
-        );
-      }
-    } else {
-      if (!files?.pages) return;
-      const nextItem = findNextFilesItem();
-      if (nextItem) {
-        dispatch(setPopupSelect({ type: "file", file: nextItem }));
-        dispatch(
-          setMainSelect({
-            file: nextItem,
-            id: nextItem._id,
-            type: "file",
-            folder: null,
-          })
-        );
-      } else if (!finalLastPageLoaded.current && !loadingNextPage.current) {
-        loadingNextPage.current = true;
-        const newFilesResponse = await fetchNextPage();
-        if (!newFilesResponse.data?.pages) return;
-        const fetchedNextItem = findNextFilesItem(newFilesResponse.data);
-        if (fetchedNextItem) {
-          dispatch(setPopupSelect({ type: "file", file: fetchedNextItem }));
-          dispatch(
-            setMainSelect({
-              file: fetchedNextItem,
-              id: fetchedNextItem._id,
-              type: "file",
-              folder: null,
-            })
-          );
-        } else {
-          finalLastPageLoaded.current = true;
-        }
-        loadingNextPage.current = false;
-      }
-    }
-  };
-
-  const closePhotoViewer = () => {
-    dispatch(resetPopupSelect());
-  };
-
-  const outterWrapperClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLDivElement).id !== "outer-wrapper") {
-      return;
-    }
-    closePhotoViewer();
-  };
-
   useEffect(() => {
-    if (file.metadata.isVideo) {
-      getVideo();
-    }
-
+    if (!isVideo) return;
+    getVideo();
     return () => {
-      cleanUpVideo();
+      // Always release the stream token when the video closes or changes.
+      deleteVideoTokenAPI().catch(() => {});
+      // The ref is nulled on unmount, so keep the last mounted element.
+      const el = lastVideoEl.current;
+      if (el) {
+        el.pause();
+        el.src = "";
+      }
+      setVideo("");
     };
-  }, [file.metadata.isVideo, getVideo, cleanUpVideo]);
+  }, [isVideo, getVideo]);
 
-  useEffect(() => {
-    const handleBack = () => {
-      closePhotoViewer();
-    };
-    window.addEventListener("popstate", handleBack);
+  // ---- Zoom and pan -----------------------------------------------------
 
-    return () => {
-      window.removeEventListener("popstate", handleBack);
+  const clampPos = useCallback((x: number, y: number, s: number) => {
+    const img = imgRef.current;
+    const stage = stageRef.current;
+    if (!img || !stage || s <= 1) return { x: 0, y: 0 };
+    const maxX = Math.max(0, (img.offsetWidth * s - stage.clientWidth) / 2);
+    const maxY = Math.max(0, (img.offsetHeight * s - stage.clientHeight) / 2);
+    return {
+      x: Math.min(maxX, Math.max(-maxX, x)),
+      y: Math.min(maxY, Math.max(-maxY, y)),
     };
   }, []);
 
-  return (
-    <div
-      id="outer-wrapper"
-      className="w-screen dynamic-height bg-black bg-opacity-80 absolute top-0 left-0 right-0 bottom-0 z-50 flex justify-center items-center flex-col"
-      onClick={outterWrapperClick}
-    >
-      {contextMenuState.selected && (
-        <div onClick={clickStopPropagation}>
-          <ContextMenu
-            quickItemMode={false}
-            contextSelected={contextMenuState}
-            closeContext={closeContextMenu}
-            file={file}
-          />
+  // focal point is relative to the stage centre
+  const zoomTo = useCallback(
+    (next: number, focal = { x: 0, y: 0 }) => {
+      const old = scaleRef.current;
+      const s = Math.min(MAX_SCALE, Math.max(MIN_SCALE, next));
+      if (s === old) return;
+      const ratio = s / old;
+      const p = posRef.current;
+      setScale(s);
+      setPos(
+        clampPos(
+          focal.x - (focal.x - p.x) * ratio,
+          focal.y - (focal.y - p.y) * ratio,
+          s
+        )
+      );
+    },
+    [clampPos]
+  );
+
+  const zoomIn = () => zoomTo(scaleRef.current * 1.4);
+  const zoomOut = () => zoomTo(scaleRef.current / 1.4);
+  const resetZoom = () => {
+    setScale(1);
+    setPos({ x: 0, y: 0 });
+  };
+
+  const focalFromEvent = (clientX: number, clientY: number) => {
+    const rect = stageRef.current!.getBoundingClientRect();
+    return {
+      x: clientX - (rect.left + rect.width / 2),
+      y: clientY - (rect.top + rect.height / 2),
+    };
+  };
+
+  const imageReady = !isVideo && !imageError && !isImageLoading;
+
+  // Wheel / trackpad pinch zoom needs a non-passive listener.
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || !imageReady) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rate = e.ctrlKey ? 0.01 : 0.0015;
+      zoomTo(
+        scaleRef.current * Math.exp(-e.deltaY * rate),
+        focalFromEvent(e.clientX, e.clientY)
+      );
+    };
+    stage.addEventListener("wheel", onWheel, { passive: false });
+    return () => stage.removeEventListener("wheel", onWheel);
+  }, [imageReady, zoomTo]);
+
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef({
+    startX: 0,
+    startY: 0,
+    panX: 0,
+    panY: 0,
+    pinchDist: 0,
+    pinchScale: 1,
+    moved: false,
+  });
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    if ((e.target as HTMLElement).closest("video")) return;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const g = gesture.current;
+    if (pointers.current.size === 1) {
+      g.startX = e.clientX;
+      g.startY = e.clientY;
+      g.panX = posRef.current.x;
+      g.panY = posRef.current.y;
+      g.moved = false;
+    } else if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()];
+      g.pinchDist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      g.pinchScale = scaleRef.current;
+      g.moved = true;
+    }
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!pointers.current.has(e.pointerId)) return;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const g = gesture.current;
+    if (pointers.current.size === 2 && imageReady) {
+      const [a, b] = [...pointers.current.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      zoomTo(
+        g.pinchScale * (dist / g.pinchDist),
+        focalFromEvent((a.x + b.x) / 2, (a.y + b.y) / 2)
+      );
+      return;
+    }
+    const dx = e.clientX - g.startX;
+    const dy = e.clientY - g.startY;
+    if (Math.abs(dx) + Math.abs(dy) > 4) g.moved = true;
+    if (scaleRef.current > 1 && imageReady && pointers.current.size === 1) {
+      setDragging(true);
+      setPos(clampPos(g.panX + dx, g.panY + dy, scaleRef.current));
+    }
+  };
+
+  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!pointers.current.has(e.pointerId)) return;
+    const g = gesture.current;
+    const wasSingle = pointers.current.size === 1;
+    pointers.current.delete(e.pointerId);
+    setDragging(false);
+    if (
+      wasSingle &&
+      e.pointerType !== "mouse" &&
+      scaleRef.current <= 1 &&
+      e.type === "pointerup"
+    ) {
+      const dx = e.clientX - g.startX;
+      const dy = e.clientY - g.startY;
+      if (Math.abs(dx) > SWIPE_DISTANCE && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        if (dx < 0) goToNextItem();
+        else goToPreviousItem();
+      }
+    }
+  };
+
+  const onStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) return;
+    if (gesture.current.moved) return;
+    closePhotoViewer();
+  };
+
+  const onImageDoubleClick = (e: React.MouseEvent<HTMLImageElement>) => {
+    if (scaleRef.current > 1) resetZoom();
+    else zoomTo(2.5, focalFromEvent(e.clientX, e.clientY));
+  };
+
+  // ---- Keyboard ---------------------------------------------------------
+
+  const keyHandlers = useRef({
+    close: closePhotoViewer,
+    prev: goToPreviousItem,
+    next: goToNextItem,
+    zoomIn,
+    zoomOut,
+    resetZoom,
+    canZoom: false,
+  });
+  keyHandlers.current = {
+    close: closePhotoViewer,
+    prev: goToPreviousItem,
+    next: goToNextItem,
+    zoomIn,
+    zoomOut,
+    resetZoom,
+    canZoom: imageReady,
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || overlayCovered()) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) return;
+      const h = keyHandlers.current;
+      // The native video player owns arrows / space while it has focus.
+      const inVideo = el?.tagName === "VIDEO";
+      switch (e.key) {
+        case "ArrowLeft":
+          if (inVideo) return;
+          h.prev();
+          break;
+        case "ArrowRight":
+          if (inVideo) return;
+          h.next();
+          break;
+        case "+":
+        case "=":
+          if (h.canZoom) h.zoomIn();
+          break;
+        case "-":
+        case "_":
+          if (h.canZoom) h.zoomOut();
+          break;
+        case "0":
+          if (h.canZoom) h.resetZoom();
+          break;
+        default:
+          return;
+      }
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // ---- Render -----------------------------------------------------------
+
+  const download = () => downloadFileAPI(file._id);
+  const showError = isVideo ? videoError : imageError;
+  const showSpinner = isVideo
+    ? (isVideoLoading || !video) && !videoError
+    : isImageLoading && !imageError;
+
+  const overlay = (
+    <>
+      {showPrev && (
+        <div className="media-viewer__nav media-viewer__nav--prev">
+          <button
+            type="button"
+            className="media-viewer__nav-btn"
+            aria-label="Previous"
+            onClick={goToPreviousItem}
+          >
+            <Icon name="chevron-left" size={32} />
+          </button>
+        </div>
+      )}
+      {showNext && (
+        <div className="media-viewer__nav media-viewer__nav--next">
+          <button
+            type="button"
+            className="media-viewer__nav-btn"
+            aria-label="Next"
+            onClick={goToNextItem}
+          >
+            <Icon name="chevron-right" size={32} />
+          </button>
         </div>
       )}
 
-      <div
-        className="absolute top-[20px] flex justify-between w-full"
-        id="actions-wrapper"
-      >
-        <div className="ml-4 flex items-center">
-          <span className="inline-flex items-center mr-[15px] max-w-[27px] min-w-[27px] min-h-[27px] max-h-[27px]">
-            <div
-              className="h-[27px] w-[27px] bg-red-500 rounded-[3px] flex flex-row justify-center items-center"
-              style={{ background: imageColor }}
-            >
-              <span className="font-semibold text-[9.5px] text-white select-none">
-                {fileExtension}
-              </span>
-            </div>
-          </span>
-          <p className="text-md text-white text-ellipsis overflow-hidden max-w-[200px] md:max-w-[600px] whitespace-nowrap select-none">
-            {file.filename}
-          </p>
-        </div>
-        <div className="flex mr-4">
-          <div onClick={onContextMenu} id="action-context-wrapper">
-            <ActionsIcon
-              className="pointer text-white w-[20px] h-[25px] mr-4 cursor-pointer hover:text-white-hover"
-              id="action-context-icon"
-            />
-          </div>
-
-          <div onClick={closePhotoViewer} id="action-close-wrapper">
-            <CloseIcon
-              className="pointer text-white w-[25px] h-[25px] cursor-pointer hover:text-white-hover"
-              id="action-close-icon"
-            />
-          </div>
-        </div>
-      </div>
-      <CircleLeftIcon
-        onClick={goToPreviousItem}
-        className="bottom-2 sm:bottom-1/2 fixed left-2 pointer text-white w-[45px] h-[45px] desktopMode:w-[30px] desktopMode:h-[30px] select-none cursor-pointer hover:text-white-hover"
-      />
-      <CircleRightIcon
-        onClick={goToNextItem}
-        className="bottom-2 sm:bottom-1/2 fixed right-2 pointer text-white w-[45px] h-[45px] desktopMode:w-[30px] desktopMode:h-[30px] select-none cursor-pointer hover:text-white-hover"
-      />
-      <div className="max-w-[95vw] sm:max-w-[80vw] max-h-[70vh] sm:max-h-[80vh] flex justify-center items-center ">
-        {isThumbnailLoading && !thumbnailError && <Spinner />}
-        {!file.metadata.isVideo && (
-          <img
-            src={thumbnailURL}
-            className={classNames(
-              "max-w-full max-h-full object-contain select-none",
-              {
-                hidden: isThumbnailLoading,
-              }
-            )}
-            onLoad={() => setIsThumbnailLoading(false)}
-            onError={() => setThumbnailError(true)}
+      {imageReady && (
+        <div
+          className={classNames("media-viewer__zoom", {
+            "media-viewer__zoom--details": detailsOpen && !isMobile,
+          })}
+          role="toolbar"
+          aria-label="Zoom"
+        >
+          <IconButton
+            icon="zoom-out"
+            label="Zoom out"
+            size="sm"
+            className="media-viewer__btn"
+            disabled={scale <= MIN_SCALE}
+            onClick={zoomOut}
           />
-        )}
-        {thumbnailError && (
-          <div className="bg-white p-6 rounded-md">
-            <p className="text-center text-sm">Error loading image</p>
-          </div>
-        )}
-        {file.metadata.isVideo && !isVideoLoading && (
-          <video
-            src={video}
-            ref={videoRef}
-            className="max-w-full max-h-full object-contain"
-            controls
-          ></video>
-        )}
-      </div>
-    </div>
+          <IconButton
+            icon="fit-screen"
+            label="Fit to screen"
+            size="sm"
+            className="media-viewer__btn"
+            disabled={scale === 1}
+            onClick={resetZoom}
+          />
+          <IconButton
+            icon="zoom-in"
+            label="Zoom in"
+            size="sm"
+            className="media-viewer__btn"
+            disabled={scale >= MAX_SCALE}
+            onClick={zoomIn}
+          />
+        </div>
+      )}
+    </>
+  );
+
+  return (
+    <PreviewOverlay
+      file={file}
+      quickItem={type === "quick-item"}
+      onClose={closePhotoViewer}
+      detailsOpen={detailsOpen}
+      onDetailsOpenChange={setDetailsOpen}
+      stageRef={stageRef}
+      stageClassName={classNames({
+        "media-viewer__stage--zoomed": scale > 1,
+        "media-viewer__stage--dragging": dragging,
+      })}
+      stageProps={{
+        onClick: onStageClick,
+        onPointerDown,
+        onPointerMove,
+        onPointerUp,
+        onPointerCancel: onPointerUp,
+      }}
+      overlay={overlay}
+    >
+      {showSpinner && (
+        <div className="media-viewer__spinner" role="status">
+          <CircularProgress size={48} aria-label="Loading preview" />
+        </div>
+      )}
+
+      {!isVideo && !imageError && (
+        <img
+          ref={imgRef}
+          src={thumbnailURL}
+          alt={file.filename}
+          draggable={false}
+          className={classNames("media-viewer__image", {
+            "media-viewer__image--loading": isImageLoading,
+          })}
+          style={{
+            transform: `translate3d(${pos.x}px, ${pos.y}px, 0) scale(${scale})`,
+          }}
+          onLoad={() => setIsImageLoading(false)}
+          onError={() => {
+            setIsImageLoading(false);
+            setImageError(true);
+          }}
+          onDoubleClick={onImageDoubleClick}
+        />
+      )}
+
+      {isVideo && video && !isVideoLoading && !videoError && (
+        <video
+          ref={setVideoEl}
+          src={video}
+          className="media-viewer__video"
+          controls
+          autoPlay
+          onError={() => setVideoError(true)}
+        />
+      )}
+
+      {showError && (
+        <div className="media-viewer__card" role="alert">
+          <Icon name="broken-image" size={64} />
+          <h2 className="media-viewer__card-title">Couldn&apos;t preview file</h2>
+          <p className="media-viewer__card-meta">{file.filename}</p>
+          <Button variant="filled" icon="download" onClick={download}>
+            Download
+          </Button>
+        </div>
+      )}
+    </PreviewOverlay>
   );
 });
 

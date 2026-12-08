@@ -1,5 +1,4 @@
 const getBackendURL = () => {
-  // @ts-ignore
   const envURL = import.meta.env.VITE_BACKEND_URL;
 
   if (envURL) {

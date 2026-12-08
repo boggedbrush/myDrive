@@ -1,4 +1,4 @@
-# ![MyDrive Homepage](https://github.com/subnub/myDrive/blob/master/github_images/homepage.png?raw=true)
+# ![MyDrive Homepage](docs/screenshots/my-drive-grid.png)
 
 
 <div align="center">
@@ -57,12 +57,12 @@
 
 ## 👨‍🔬 Tech Stack
 
-- React
-- Typescript
-- Node.js
-- Express
-- MongoDB
-- Vite
+- React 19 and TypeScript
+- Vite 8
+- Tailwind CSS 4 and Sass
+- TanStack Query 5, React Router 7 and Redux Toolkit
+- Material Symbols icons, Figtree and Roboto fonts (self-hosted)
+- Node.js, Express and MongoDB
 - Jest
 
 <span id="running"></span>
@@ -141,7 +141,7 @@ docker run -d \
 
 > [!IMPORTANT]
 > Requirements
-> - Node.js (20 Recommended)
+> - Node.js 20.19 or newer
 > - MongoDB (Unless using a service like Atlas)
 > - FFMPEG (Optional, used for video thumbnails)
 > - build-essential package (If using linux)
@@ -172,6 +172,16 @@ npm run build
 ```sh
 npm run start
 ```
+
+#### Development
+
+`npm run dev` starts everything needed to work on myDrive locally: a development MongoDB (stored in `.local-data`, no separate install needed), the backend on port 3000 with the TypeScript compiler in watch mode, and the Vite dev server on port 5173 with hot reload. Copy `backend/config/.env.development.example` to `backend/config/.env.development` first, then open http://localhost:5173.
+
+```sh
+npm run dev
+```
+
+Other useful scripts: `npm run typecheck`, `npm run lint`, `npm test` and `npm run generate:icons` (regenerates the icon set in `src/components/ui/Icon/paths.ts`).
 
 <span id="common-installation-issues"></span>
 
@@ -209,41 +219,73 @@ You can read more about this issue [here](https://stackoverflow.com/questions/38
 
 ## 📸 Screenshots
 
-Modern and colorful design
-![MyDrive Design](https://github.com/subnub/myDrive/blob/master/github_images/homepage.png?raw=true)
+My Drive (grid and list, light and dark)
+![My Drive grid](docs/screenshots/my-drive-grid.png)
+![My Drive list](docs/screenshots/my-drive-list.png)
+![My Drive list, dark theme](docs/screenshots/my-drive-list-dark.png)
 
-Upload Files
-![MyDrive Upload](https://github.com/subnub/myDrive/blob/master/github_images/upload.png?raw=true)
+Home
+![Home](docs/screenshots/home.png)
 
-Download Files
-![MyDrive Upload](https://github.com/subnub/myDrive/blob/master/github_images/download.png?raw=true)
+Folders and breadcrumbs
+![Folder with breadcrumbs](docs/screenshots/folder-breadcrumbs.png)
 
-Image Viewer
-![Image Viewer](https://github.com/subnub/myDrive/blob/master/github_images/image-viewer.png?raw=true)
-
-Video Viewer
-![Video Viewer](https://github.com/subnub/myDrive/blob/master/github_images/video-viewer.png?raw=true)
-
-Media Gallery
-![Search](https://github.com/subnub/myDrive/blob/master/github_images/media-viewer.png?raw=true)
-
-Share Files
-![Share](https://github.com/subnub/myDrive/blob/master/github_images/share.png?raw=true)
-
-Search For Files/Folders
-![Search](https://github.com/subnub/myDrive/blob/master/github_images/search.png?raw=true)
-
-Move File/Folders
-![Move](https://github.com/subnub/myDrive/blob/master/github_images/move.png?raw=true)
+Upload files
+![New menu](docs/screenshots/new-menu.png)
+![Upload panel](docs/screenshots/upload-panel.png)
 
 Multi-select
-![Multi-select](https://github.com/subnub/myDrive/blob/master/github_images/multiselect.png?raw=true)
+![Multi-select](docs/screenshots/multi-select.png)
 
-Custom context menu
-![Context menu](https://github.com/subnub/myDrive/blob/master/github_images/context.png?raw=true)
+Context menu
+![Context menu](docs/screenshots/context-menu.png)
+
+Details panel
+![Details panel](docs/screenshots/details-panel.png)
+
+Search For Files/Folders
+![Search](docs/screenshots/search-suggestions.png)
+
+Share Files
+![Share](docs/screenshots/share-dialog.png)
+
+Move File/Folders
+![Move](docs/screenshots/move-dialog.png)
+
+Rename
+![Rename](docs/screenshots/rename-dialog.png)
+
+Image Viewer
+![Image Viewer](docs/screenshots/image-preview.png)
+
+Files without a preview
+![No preview](docs/screenshots/no-preview.png)
+
+Media Gallery
+![Media gallery](docs/screenshots/media-gallery.png)
+
+Storage
+![Storage](docs/screenshots/storage.png)
 
 Trash
-![Trash](https://github.com/subnub/myDrive/blob/master/github_images/trash.png?raw=true)
+![Trash](docs/screenshots/trash.png)
+
+Settings
+![Settings, appearance](docs/screenshots/settings-appearance-dark.png)
+
+Sign in
+![Sign in](docs/screenshots/sign-in.png)
+
+Download Files (public link)
+![Public download](docs/screenshots/public-download.png)
+
+Mobile
+<p>
+  <img src="docs/screenshots/mobile-list.png" width="200" alt="Mobile list" />
+  <img src="docs/screenshots/mobile-drawer.png" width="200" alt="Mobile drawer" />
+  <img src="docs/screenshots/mobile-context-sheet-dark.png" width="200" alt="Mobile item menu" />
+  <img src="docs/screenshots/mobile-viewer-dark.png" width="200" alt="Mobile viewer" />
+</p>
 
 <span id="video"></span>
 

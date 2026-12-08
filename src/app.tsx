@@ -1,18 +1,32 @@
+import { isAxiosError } from "axios";
 import ReactDOM from "react-dom/client";
 import { Provider } from "react-redux";
 import store from "./store/configureStore";
 import AppRouter from "./routers/AppRouter";
-import "normalize.css/normalize.css";
-import "./styles/styles.scss";
-import "core-js/stable";
-import "regenerator-runtime/runtime";
-import "react-circular-progressbar/dist/styles.css";
+// Self-hosted fonts (SIL OFL 1.1): Figtree for display, Roboto for UI text.
+import "@fontsource-variable/figtree/wght.css";
+import "@fontsource-variable/roboto/wght.css";
+// Order matters: Tailwind + tokens, then vendor CSS, then our SCSS overrides.
+import "./styles/theme.css";
 import "react-toastify/dist/ReactToastify.css";
-import { QueryClient, QueryClientProvider } from "react-query";
-// import '../node_modules/@fortawesome/fontawesome-free/css/all.css';
-// import '../node_modules/@fortawesome/fontawesome-free/js/all.js';
+import "./styles/styles.scss";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { initTheme } from "./theme/theme";
 
-const queryClient = new QueryClient();
+initTheme();
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      // A 4xx (missing folder, bad link) will not fix itself: fail at once.
+      retry: (failureCount, error) => {
+        const status = isAxiosError(error) ? error.response?.status : undefined;
+        if (status && status >= 400 && status < 500) return false;
+        return failureCount < 3;
+      },
+    },
+  },
+});
 
 const jsxWrapper = (
   <Provider store={store}>
@@ -22,5 +36,5 @@ const jsxWrapper = (
   </Provider>
 );
 
-const root = ReactDOM.createRoot(document.getElementById("app"));
+const root = ReactDOM.createRoot(document.getElementById("app")!);
 root.render(jsxWrapper);

@@ -1,63 +1,34 @@
+import { memo } from "react";
 import QuickAccessItem from "../QuickAccessItem/QuickAccessItem";
-import { memo, useState } from "react";
 import { useQuickFiles } from "../../hooks/files";
-import classNames from "classnames";
 import { useUtils } from "../../hooks/utils";
-import ChevronOutline from "../../icons/ChevronOutline";
+import { useAppSelector } from "../../hooks/store";
+import BrowserSection from "../BrowserSection/BrowserSection";
+import BrowserList from "../BrowserList/BrowserList";
 
+/** Home "Suggested files": collapsible section, list or cards per the view preference. */
 const QuickAccess = memo(() => {
   const { data: quickfilesList } = useQuickFiles(false);
-  const [quickAccessExpanded, setQuickAccessExpanded] = useState(false);
+  const listView = useAppSelector((state) => state.general.listView);
   const { isHome } = useUtils();
-  const hasQuickFiles = (quickfilesList?.length || 0) > 0;
+
+  if (!isHome || !quickfilesList?.length) return null;
 
   return (
-    <div
-      className="drive-section drive-suggested-files overflow-hidden select-none"
-      style={isHome ? { display: "block" } : { display: "none" }}
-    >
-      <div className="drive-section__heading flex flex-row items-center justify-between">
-        {hasQuickFiles ? (
-          <button
-            type="button"
-            className="drive-section__label"
-            aria-label={
-              quickAccessExpanded
-                ? "Collapse suggested files"
-                : "Expand suggested files"
-            }
-            onClick={() => setQuickAccessExpanded(!quickAccessExpanded)}
-          >
-            <ChevronOutline
-              className={classNames("animate-movement", {
-                "rotate-180": quickAccessExpanded,
-              })}
-            />
-            <h2>Suggested files</h2>
-          </button>
-        ) : (
-          <h2>Suggested files</h2>
-        )}
-      </div>
-
-      <div
-        className={classNames(
-          "drive-card-grid grid animate-movement",
-          quickfilesList?.length === 1
-            ? "justify-normal"
-            : "justify-center xs:justify-normal",
-          {
-            "max-h-[257px]": !quickAccessExpanded,
-            "max-h-[1080px]": quickAccessExpanded,
-          }
-        )}
-      >
-        {quickfilesList?.map((file) => (
-          <QuickAccessItem key={file._id} file={file} />
-        ))}
-      </div>
-    </div>
+    <BrowserSection title="Suggested files" collapsible className="browser-section--suggested-files">
+      {listView ? (
+        <BrowserList files={quickfilesList} mode="home" quick />
+      ) : (
+        <div role="listbox" aria-multiselectable="true" aria-label="Suggested files" className="browser-grid browser-grid--files">
+          {quickfilesList.map((file) => (
+            <QuickAccessItem key={file._id} file={file} layout="grid" />
+          ))}
+        </div>
+      )}
+    </BrowserSection>
   );
 });
+
+QuickAccess.displayName = "QuickAccess";
 
 export default QuickAccess;

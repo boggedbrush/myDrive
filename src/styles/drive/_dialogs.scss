@@ -1,0 +1,392 @@
+// =============================================================================
+// Share and move dialogs, uploader panel, snackbars
+// Confirm / prompt dialogs (src/popups) are rendered by components/DialogHost
+// with the shared Dialog primitive and need no rules of their own.
+// =============================================================================
+@use "../mixins" as *;
+
+// ---- Share dialog -------------------------------------------------------------
+.share-dialog {
+  .ui-dialog__title {
+    @include truncate;
+    font: var(--type-headline-small);
+  }
+
+  .ui-dialog__body {
+    overflow-x: hidden;
+  }
+
+  .ui-dialog__actions {
+    align-items: center;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    margin-top: 16px;
+  }
+}
+
+.share-dialog__copy {
+  margin-right: auto;
+}
+
+.share-dialog__section {
+  margin-top: 8px;
+}
+
+.share-dialog__heading {
+  margin: 16px 0 8px;
+  color: var(--color-on-surface);
+  font: var(--type-title-medium);
+}
+
+.share-dialog__row {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  gap: 16px;
+
+  &--top {
+    align-items: flex-start;
+  }
+}
+
+.share-dialog__row-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.share-dialog__row-title {
+  @include truncate;
+  color: var(--color-on-surface);
+  font: var(--type-body-large);
+}
+
+.share-dialog__row-sub {
+  color: var(--color-on-surface-variant);
+  font: var(--type-body-medium);
+}
+
+.share-dialog__role {
+  color: var(--color-on-surface-variant);
+  font: var(--type-body-medium);
+}
+
+.share-dialog__access-icon {
+  display: inline-flex;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--shape-full);
+  background: var(--color-surface-container-high);
+  color: var(--color-on-surface-variant);
+  transition: background var(--motion-duration-short3) var(--ease-standard);
+
+  &--public,
+  &--one {
+    background: var(--color-success-container);
+    color: var(--color-success);
+  }
+}
+
+.share-dialog__select {
+  @include reset-button;
+  @include state-layer;
+  @include focus-ring;
+  display: inline-flex;
+  height: 40px;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 -4px -8px;
+  padding: 0 4px 0 8px;
+  border-radius: var(--shape-xs);
+  color: var(--color-on-surface);
+  cursor: pointer;
+  font: var(--type-title-small);
+
+  &[disabled] {
+    cursor: default;
+    opacity: 0.7;
+  }
+}
+
+.share-dialog__spinner {
+  width: 18px;
+  height: 18px;
+  margin: 0 3px;
+  border: 2px solid var(--color-outline-variant);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  animation: dialogs-spin 0.8s linear infinite;
+}
+
+@keyframes dialogs-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+// ---- Move dialog --------------------------------------------------------------
+.mover-dialog {
+  .ui-dialog__body {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ui-dialog__actions {
+    align-items: center;
+    flex-wrap: nowrap;
+  }
+}
+
+.mover-dialog__destination {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  margin-right: auto;
+  color: var(--color-on-surface-variant);
+  font: var(--type-body-medium);
+
+  span {
+    @include truncate;
+  }
+}
+
+.mover-dialog__current {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  color: var(--color-on-surface-variant);
+  font: var(--type-body-medium);
+
+  strong {
+    @include truncate;
+    color: var(--color-on-surface);
+    font-weight: 500;
+  }
+}
+
+.mover-dialog__search {
+  margin-bottom: 8px;
+}
+
+.mover-dialog__nav {
+  display: flex;
+  height: 48px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 0 8px;
+  border-bottom: 1px solid var(--color-divider);
+  color: var(--color-on-surface);
+  font: var(--type-title-small);
+}
+
+.mover-dialog__nav-icon {
+  margin: 0 4px;
+  color: var(--color-on-surface-variant);
+}
+
+.mover-dialog__nav-title {
+  @include truncate;
+  flex: 1;
+}
+
+.mover-dialog__list {
+  height: 264px;
+  overflow-y: auto;
+  @include thin-scrollbar;
+}
+
+.mover-dialog__empty {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-on-surface-variant);
+  font: var(--type-body-medium);
+}
+
+.mover-dialog__item {
+  @include state-layer;
+  @include focus-ring(-2px);
+  display: flex;
+  height: 48px;
+  align-items: center;
+  gap: 16px;
+  padding: 0 4px 0 8px;
+  color: var(--color-on-surface);
+  cursor: pointer;
+  font: var(--type-body-medium);
+  user-select: none;
+
+  &--selected {
+    background: var(--color-selected);
+    color: var(--color-on-selected);
+  }
+}
+
+.mover-dialog__item-name {
+  @include truncate;
+  flex: 1;
+}
+
+.mover-dialog__item-open {
+  flex: none;
+}
+
+// ---- Upload panel -------------------------------------------------------------
+.uploader {
+  position: fixed;
+  right: 24px;
+  bottom: 0;
+  z-index: 50;
+  display: flex;
+  width: 360px;
+  max-height: min(420px, 70dvh);
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 8px 8px 0 0;
+  background: var(--color-dialog);
+  box-shadow: var(--shadow-elevation-3);
+  color: var(--color-on-surface);
+  animation: uploader-in var(--motion-duration-medium2)
+    var(--ease-emphasized-decelerate);
+
+  @include mobile {
+    // Clear the floating New button (16px margin + 56px + 16px gap).
+    right: 8px;
+    bottom: 88px;
+    left: 8px;
+    width: auto;
+    border-radius: 8px;
+  }
+}
+
+@keyframes uploader-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+.uploader__header {
+  display: flex;
+  height: 56px;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 0 24px;
+  background: var(--color-surface-container-high);
+}
+
+.uploader__title {
+  @include truncate;
+  margin: 0;
+  color: var(--color-on-surface);
+  font: var(--type-title-medium);
+}
+
+.uploader__header-actions {
+  display: flex;
+  flex: none;
+  gap: 0;
+}
+
+.uploader__sub {
+  display: flex;
+  height: 48px;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--color-divider);
+  color: var(--color-on-surface-variant);
+  font: var(--type-body-medium);
+}
+
+.uploader__cancel {
+  @include reset-button;
+  @include focus-ring;
+  padding: 4px 8px;
+  margin-right: -8px;
+  border-radius: var(--shape-xs);
+  color: var(--color-link);
+  cursor: pointer;
+  font: var(--type-label-large);
+
+  &:hover {
+    background: color-mix(in srgb, var(--color-link) 8%, transparent);
+  }
+}
+
+.uploader__list {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  @include thin-scrollbar;
+}
+
+.upload-item {
+  display: flex;
+  height: 48px;
+  align-items: center;
+  gap: 16px;
+  padding: 0 16px 0 24px;
+  font: var(--type-body-medium);
+
+  &:hover {
+    background: color-mix(in srgb, var(--color-on-surface) 6%, transparent);
+  }
+}
+
+.upload-item__name {
+  @include truncate;
+  flex: 1;
+  color: var(--color-on-surface);
+}
+
+.upload-item__status {
+  position: relative;
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  margin-right: -4px;
+}
+
+.upload-item__done {
+  color: var(--color-success);
+}
+
+.upload-item__failed {
+  color: var(--color-error);
+}
+
+.upload-item__progress {
+  display: inline-flex;
+  color: var(--color-primary);
+}
+
+.upload-item .upload-item__cancel {
+  position: absolute;
+  inset: 0;
+  display: none;
+  background: var(--color-dialog);
+}
+
+.upload-item--active:hover,
+.upload-item--active:focus-within {
+  .upload-item__progress {
+    display: none;
+  }
+
+  .upload-item__cancel {
+    display: inline-flex;
+  }
+}

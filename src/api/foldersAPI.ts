@@ -1,5 +1,6 @@
-import { QueryFunctionContext } from "react-query";
+import { QueryFunctionContext } from "@tanstack/react-query";
 import axios from "../axiosInterceptor";
+import type { AxiosRequestConfig } from "axios";
 import { getUserToken } from "./userAPI";
 import getBackendURL from "../utils/getBackendURL";
 
@@ -16,7 +17,7 @@ interface QueryKeyParams {
 export const getFoldersListAPI = async ({
   queryKey,
 }: QueryFunctionContext<[string, QueryKeyParams]>) => {
-  const [_key, { parent, search, sortBy, limit, trashMode }] = queryKey;
+  const [, { parent, search, sortBy, limit, trashMode }] = queryKey;
   const response = await axios.get(`/folder-service/list`, {
     params: {
       parent,
@@ -32,8 +33,9 @@ export const getFoldersListAPI = async ({
 export const getFolderInfoAPI = async ({
   queryKey,
 }: QueryFunctionContext<[string, { id: string | undefined }]>) => {
-  const [_key, { id }] = queryKey;
-  if (!id) return undefined;
+  const [, { id }] = queryKey;
+  // react-query v5 rejects queries that resolve to undefined, so use null.
+  if (!id) return null;
   const response = await axios.get(`/folder-service/info/${id}`);
   return response.data;
 };
@@ -51,7 +53,7 @@ export const getMoveFolderListAPI = async ({
     }
   ]
 >) => {
-  const [_key, { parent, search, folderIDs, currentParent }] = queryKey;
+  const [, { parent, search, folderIDs, currentParent }] = queryKey;
   const response = await axios.get(`/folder-service/move-folder-list`, {
     params: {
       parent,
@@ -97,7 +99,7 @@ export const createFolderAPI = async (name: string, parent?: string) => {
   return response.data;
 };
 
-export const uploadFolderAPI = async (data: FormData, config: any) => {
+export const uploadFolderAPI = async (data: FormData, config: AxiosRequestConfig) => {
   const url = "/folder-service/upload";
   const response = await axios.post(url, data, config);
   return response.data;

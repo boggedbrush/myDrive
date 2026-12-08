@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useCallback, useEffect, useRef } from "react";
+import { useLocation } from "react-router";
 
 export const useUtils = () => {
   const location = useLocation();
@@ -41,11 +41,10 @@ export const useUtils = () => {
 };
 
 export const useClickOutOfBounds = (
-  outOfBoundsCallback: (e: any) => any,
+  outOfBoundsCallback: (e: MouseEvent | TouchEvent) => void,
   shouldCheck = true
 ) => {
   const wrapperRef = useRef<HTMLDivElement>(null);
-  // TODO: Remove this any
   const outOfBoundsClickCheck = useCallback(
     (e: MouseEvent | TouchEvent) => {
       if (
@@ -76,60 +75,5 @@ export const useClickOutOfBounds = (
 
   return {
     wrapperRef,
-  };
-};
-
-export const useDragAndDrop = (fileDroppedCallback: (file: any) => any) => {
-  const [isDraggingFile, setIsDraggingFile] = useState(false);
-  const isDraggingFileRef = useRef(false);
-
-  const onDragDropEvent = useCallback(
-    (e: any) => {
-      e.preventDefault();
-      e.stopPropagation();
-      isDraggingFileRef.current = false;
-      setIsDraggingFile(false);
-
-      fileDroppedCallback(e.dataTransfer.files);
-    },
-    [fileDroppedCallback]
-  );
-  const onDragEvent = useCallback((e: any) => {
-    e.preventDefault();
-    e.stopPropagation();
-  }, []);
-  const onDragEnterEvent = useCallback((e: any) => {
-    e.preventDefault();
-    e.stopPropagation();
-
-    if (isDraggingFileRef.current) return;
-    isDraggingFileRef.current = true;
-    setIsDraggingFile(true);
-  }, []);
-  const stopDrag = useCallback((e: any) => {
-    e?.preventDefault();
-    e?.stopPropagation();
-
-    if (!isDraggingFileRef.current) return;
-    isDraggingFileRef.current = false;
-    setIsDraggingFile(false);
-  }, []);
-
-  useEffect(() => {
-    window.addEventListener("dragover", stopDrag);
-    window.addEventListener("focus", stopDrag);
-
-    return () => {
-      window.removeEventListener("dragover", stopDrag);
-      window.removeEventListener("focus", stopDrag);
-    };
-  }, [stopDrag]);
-
-  return {
-    isDraggingFile,
-    onDragDropEvent,
-    onDragEvent,
-    onDragEnterEvent,
-    stopDrag,
   };
 };

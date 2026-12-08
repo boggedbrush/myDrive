@@ -48,7 +48,7 @@ export const usePreferenceSetter = () => {
     dispatch(setSortBy(sortBy));
     dispatch(setLoadThumbnailsDisabled(loadThumbnailsDisabled));
     dispatch(setSingleClickFolders(singleClickFoldersEnabled));
-  }, []);
+  }, [dispatch]);
 
   useEffect(() => {
     setPreferences();

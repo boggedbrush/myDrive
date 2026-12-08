@@ -1,16 +1,17 @@
-import { useNavigate, useParams } from "react-router-dom";
-import Spinner from "../Spinner/Spinner";
-import { ToastContainer, toast } from "react-toastify";
+import React from "react";
+import { useNavigate, useParams } from "react-router";
 import { useState } from "react";
 import { resetPasswordAPI } from "../../api/userAPI";
-import AlertIcon from "../../icons/AlertIcon";
 import { AxiosError } from "axios";
+import { Button, Icon, SnackbarContainer, showSnackbar } from "../ui";
+import { AuthCard, AuthStatus, PasswordField } from "../LoginPage/AuthCard";
 
 const ResetPasswordPage = () => {
   const token = useParams().token!;
   const [password, setPassword] = useState("");
   const [verifyPassword, setVerifyPassword] = useState("");
   const [loadingLogin, setLoadingLogin] = useState(false);
+  const [done, setDone] = useState(false);
   const [error, setError] = useState("");
   const navigate = useNavigate();
 
@@ -39,84 +40,99 @@ const ResetPasswordPage = () => {
   const isSubmitDisabled =
     !password.length || password !== verifyPassword || errorMessage;
 
-  const onSubmit = async (e: any) => {
+  const onSubmit = async (e: React.FormEvent) => {
     try {
       e.preventDefault();
       setLoadingLogin(true);
-      await toast.promise(resetPasswordAPI(password, token), {
-        pending: "Resetting password...",
-        success: "Password Reset",
-      });
+      setError("");
+      await resetPasswordAPI(password, token);
+      showSnackbar("Password changed");
+      setDone(true);
       setTimeout(() => {
         navigate("/");
       }, 1500);
     } catch (e) {
       if (e instanceof AxiosError && e.response?.status === 401) {
-        setError("Invalid token error");
+        setError("This reset link has expired or was already used. Request a new one from the sign-in page.");
       } else {
-        setError("Reset Password Failed");
+        setError("Couldn\u2019t reset the password. Try again.");
       }
       console.log("Reset Password Error", e);
       setLoadingLogin(false);
     }
   };
 
+  const tokenInvalid = error === "Invalid token error";
+  const passwordError = errorMessage.startsWith("Passwords")
+    ? ""
+    : errorMessage;
+  const verifyError = errorMessage.startsWith("Passwords") ? errorMessage : "";
+
   return (
-    <div>
-      <div className="bg-[#F4F4F6] w-screen dynamic-height flex justify-center items-center">
-        <div className="rounded-md shadow-lg bg-white p-10 relative w-[90%] sm:w-[500px] animate-height">
-          <div className="absolute -top-10 left-0 right-0 flex justify-center items-center">
-            <div className="flex items-center justify-center rounded-full bg-white p-3 shadow-md">
-              {!loadingLogin && (
-                <img src="/images/icon.png" alt="logo" className="w-[45px]" />
-              )}
-              {loadingLogin && <Spinner />}
-            </div>
-          </div>
-          <form onSubmit={onSubmit}>
-            <p className="text-[#212B36] font-medium text-[25px] mt-0 mb-[15px] text-center">
-              Reset password
-            </p>
-
-            <input
-              type="password"
-              placeholder="Password"
-              className="w-full h-[48px] pl-[12px] pr-[70px] text-black border border-[#637381] rounded-[5px] outline-none text-[15px] mt-4"
-              onChange={(e) => setPassword(e.target.value)}
+    <>
+      <AuthCard
+        title="Reset password"
+        subtitle="Choose a new password for your myDrive account"
+        loading={loadingLogin && !done}
+      >
+        {done ? (
+          <AuthStatus
+            tone="success"
+            icon="check-circle"
+            title="Password reset"
+            text="Your password has been changed. Taking you back to sign in."
+          >
+            <Button onClick={() => navigate("/")}>Back to sign in</Button>
+          </AuthStatus>
+        ) : tokenInvalid ? (
+          <AuthStatus
+            tone="error"
+            icon="error"
+            title="This reset link is no longer valid"
+            text="The link may have expired or already been used. Request a new one from the sign-in page."
+          >
+            <Button onClick={() => navigate("/")}>Back to sign in</Button>
+          </AuthStatus>
+        ) : (
+          <form onSubmit={onSubmit} className="auth-form" noValidate>
+            <PasswordField
+              label="New password"
+              autoComplete="new-password"
+              autoFocus
               value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              error={passwordError || undefined}
+              helperText="Use at least 6 characters"
             />
-            <input
-              type="password"
-              placeholder="Verify Password"
-              className="w-full h-[48px] pl-[12px] pr-[12px] text-black border border-[#637381] rounded-[5px] outline-none text-[15px] mt-4"
-              onChange={(e) => setVerifyPassword(e.target.value)}
+            <PasswordField
+              label="Confirm password"
+              autoComplete="new-password"
               value={verifyPassword}
+              onChange={(e) => setVerifyPassword(e.target.value)}
+              error={verifyError || undefined}
             />
-
-            <div className="flex justify-center items-center mt-4">
-              <input
-                type="submit"
-                value="Reset"
-                disabled={!!isSubmitDisabled || loadingLogin}
-                className="bg-[#3c85ee] border border-[#3c85ee] hover:bg-[#326bcc] rounded-[5px] text-white text-[15px] font-medium cursor-pointer py-2 px-4 disabled:opacity-50 disabled:cursor-not-allowed"
-              />
-            </div>
-
-            {(error || errorMessage) && (
-              <div className="mt-4">
-                <div className="flex justify-center items-center">
-                  <AlertIcon className="w-[20px] text-red-600 mr-2" />
-                  <p className="text-[#637381] text-[15px]">
-                    {error ? error : errorMessage}
-                  </p>
-                </div>
-              </div>
+            {error && (
+              <p className="auth-form__error" role="alert">
+                <Icon name="error" size={18} filled />
+                {error}
+              </p>
             )}
+            <div className="auth-form__actions">
+              <Button variant="text" onClick={() => navigate("/")}>
+                Back to sign in
+              </Button>
+              <Button
+                type="submit"
+                disabled={!!isSubmitDisabled || loadingLogin}
+              >
+                Reset password
+              </Button>
+            </div>
           </form>
-        </div>
-      </div>
-      <ToastContainer position="bottom-left" pauseOnFocusLoss={false} />
-    </div>
+        )}
+      </AuthCard>
+      <SnackbarContainer />
+    </>
   );
 };
 

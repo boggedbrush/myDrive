@@ -1,0 +1,239 @@
+// =============================================================================
+// Context menu, selection toolbar, right details panel contents
+// The menu itself is the shared Menu primitive (.ui-menu); this partial only
+// adds the context-menu specifics (bottom sheet on touch), the inline
+// selection toolbar and the details pane.
+// =============================================================================
+@use "../mixins" as *;
+
+// ---- Context menu -----------------------------------------------------------
+.drive-context-host {
+  display: contents;
+}
+
+.drive-context-menu:not(.ui-menu--sheet) {
+  padding: 8px 0;
+  border-radius: var(--shape-xs);
+  box-shadow: var(--shadow-elevation-3);
+}
+
+// ---- Selection toolbar ------------------------------------------------------
+.drive-selection-bar {
+  display: flex;
+  width: 100%;
+  height: 48px;
+  min-width: 0;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+  border-radius: var(--shape-full);
+  background: var(--color-secondary-container);
+  color: var(--color-on-secondary-container);
+
+  .ui-icon-button {
+    color: var(--color-on-secondary-container);
+  }
+}
+
+.drive-selection-bar__count {
+  @include truncate;
+  min-width: 0;
+  padding: 0 8px;
+  font: var(--type-title-small);
+  user-select: none;
+}
+
+.drive-selection-bar__actions {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 0;
+  margin-left: 16px;
+}
+
+// Touch widths: same pill, in the toolbar row above the list (it does not
+// scroll with the list). Actions pack to the right.
+@include mobile {
+  .drive-selection-bar {
+    gap: 0;
+  }
+
+  .drive-selection-bar__actions {
+    justify-content: flex-end;
+    margin-left: 0;
+  }
+
+  .drive-selection-bar__count {
+    padding: 0 4px;
+  }
+}
+
+// ---- Details panel ----------------------------------------------------------
+// Sits inside the shell's .drive-details-frame__panel (rounded surface).
+.drive-details-panel {
+  display: flex;
+  width: 100%;
+  min-height: 100%;
+  flex-direction: column;
+  color: var(--color-on-surface);
+  background: transparent;
+
+  &--empty {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 24px;
+    color: var(--color-on-surface-variant);
+    font: var(--type-body-medium);
+    text-align: center;
+
+    p {
+      margin: 0;
+    }
+  }
+}
+
+.drive-details__header {
+  display: flex;
+  min-height: 64px;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 12px 12px 24px;
+}
+
+.drive-details__title {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-on-surface);
+  font: var(--type-title-medium);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.drive-details__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 24px 24px;
+}
+
+.drive-details__preview {
+  @include reset-button;
+  display: flex;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: var(--shape-md);
+  background: var(--color-surface-container-low);
+
+  &--button {
+    cursor: pointer;
+
+    &:focus-visible {
+      @include focus-ring;
+    }
+  }
+}
+
+.drive-details__thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.drive-details__section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-divider);
+  margin-top: 8px;
+
+  &:first-of-type {
+    border-top: 0;
+  }
+}
+
+.drive-details__heading {
+  margin: 0;
+  color: var(--color-on-surface);
+  font: var(--type-title-small);
+}
+
+.drive-details__access {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.drive-details__access-icon {
+  display: inline-flex;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--shape-full);
+  background: var(--color-surface-container);
+  color: var(--color-on-surface-variant);
+}
+
+.drive-details__access-text {
+  display: flex;
+  flex-direction: column;
+
+  span:first-child {
+    font: var(--type-body-medium);
+  }
+
+  span:last-child {
+    color: var(--color-on-surface-variant);
+    font: var(--type-body-small);
+  }
+}
+
+.drive-details__list {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+}
+
+.drive-details__row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+
+  dt {
+    color: var(--color-on-surface-variant);
+    font: var(--type-label-medium);
+  }
+
+  dd {
+    min-width: 0;
+    margin: 0;
+    color: var(--color-on-surface);
+    font: var(--type-body-medium);
+    overflow-wrap: anywhere;
+  }
+}
+
+.drive-details__location {
+  max-width: 100%;
+  margin-top: 2px;
+}

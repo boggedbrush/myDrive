@@ -1,30 +1,61 @@
-import { useCallback, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { useClickOutOfBounds, useUtils } from "../../hooks/utils";
-import AddNewDropdown from "../AddNewDropdown/AddNewDropdown";
-import TrashIcon from "../../icons/TrashIcon";
+import { CSSProperties, MouseEvent, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router";
 import classNames from "classnames";
+import { useUtils } from "../../hooks/utils";
+import AddNewDropdown from "../AddNewDropdown/AddNewDropdown";
 import { useAppDispatch, useAppSelector } from "../../hooks/store";
 import { closeDrawer } from "../../reducers/leftSection";
-import SettingsIcon from "../../icons/SettingsIcon";
-import HomeIconOutline from "../../icons/HomeIconOutline";
 import { addNavigationMap } from "../../reducers/selected";
-import FolderIcon from "../../icons/FolderIcon";
-import ClockIcon from "../../icons/ClockIcon";
-import ChevronSolid from "../../icons/ChevronSolid";
 import { useRootFolders } from "../../hooks/folders";
 import { useStorageUsage } from "../../hooks/files";
-import { useLocation } from "react-router-dom";
-import HomeListIcon from "../../icons/HomeListIcon";
-import PhotoIcon from "../../icons/PhotoIcon";
 import formatStorageSize from "../../utils/formatStorageSize";
+import Icon, { IconName } from "../ui/Icon/Icon";
+import { LinearProgress } from "../ui/Progress";
+import Logo from "../ui/Logo";
+import SidebarFolderTree from "./SidebarFolderTree";
+
+interface NavItemProps {
+  icon: IconName;
+  label: string;
+  active: boolean;
+  onClick: () => void;
+  className?: string;
+}
+
+const NavItem = ({ icon, label, active, onClick, className }: NavItemProps) => (
+  <div
+    className={classNames(
+      "drive-nav-item",
+      { "drive-nav-item--active": active },
+      className,
+    )}
+  >
+    <button
+      type="button"
+      className="drive-nav-item__link"
+      aria-current={active ? "page" : undefined}
+      onClick={onClick}
+    >
+      <Icon
+        name={icon}
+        filled={active}
+        size={20}
+        className="drive-nav-item__icon"
+      />
+      <span className="drive-nav-item__label">{label}</span>
+    </button>
+  </div>
+);
+
+const MOBILE_QUERY = "(max-width: 1099.98px)";
 
 const LeftSection = ({
   scrollDivRef,
 }: {
-  scrollDivRef: React.RefObject<HTMLDivElement>;
+  scrollDivRef: React.RefObject<HTMLDivElement | null>;
 }) => {
-  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [newMenuAnchor, setNewMenuAnchor] = useState<HTMLElement | null>(null);
+  const [newMenuFocus, setNewMenuFocus] = useState<"menu" | "first">("menu");
   const [isMyDriveOpen, setIsMyDriveOpen] = useState(true);
   const leftSectionOpen = useAppSelector((state) => state.leftSection.drawOpen);
   const { data: rootFolders } = useRootFolders();
@@ -41,49 +72,20 @@ const LeftSection = ({
   } = useUtils();
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
-  const location = useLocation();
-  const addNewDisabled = useRef(false);
-  const closeDropdownDisabled = useRef(true);
+  const sidebarRef = useRef<HTMLElement>(null);
 
-  const openDropdown = () => {
-    if (addNewDisabled.current) return;
-    addNewDisabled.current = true;
-    closeDropdownDisabled.current = true;
-    setIsDropdownOpen(true);
-    setTimeout(() => (closeDropdownDisabled.current = false), 300);
+  const openNewMenu = (e: MouseEvent<HTMLElement>) => {
+    const target = e.currentTarget;
+    if (newMenuAnchor === target) {
+      setNewMenuAnchor(null);
+      return;
+    }
+    setNewMenuFocus(e.detail === 0 ? "first" : "menu");
+    setNewMenuAnchor(target);
   };
 
-  const closeDropdown = useCallback(() => {
-    if (closeDropdownDisabled.current) return;
-    addNewDisabled.current = true;
-    closeDropdownDisabled.current = true;
-    setIsDropdownOpen(false);
-
-    // Clicking out of bounds on the add new button will cause it to reopen
-    setTimeout(() => (addNewDisabled.current = false), 300);
-  }, []);
-
-  const goHome = () => {
-    dispatch(closeDrawer());
-    dispatch(
-      addNavigationMap({
-        url: window.location.pathname,
-        scrollTop: scrollDivRef.current?.scrollTop || 0,
-      })
-    );
-    navigate("/home");
-  };
-
-  const goTrash = () => {
-    dispatch(closeDrawer());
-    dispatch(
-      addNavigationMap({
-        url: window.location.pathname,
-        scrollTop: scrollDivRef.current?.scrollTop || 0,
-      })
-    );
-    navigate("/trash");
-  };
+  const closeNewMenu = () => setNewMenuAnchor(null);
+  const isFabAnchor = !!newMenuAnchor?.classList.contains("drive-fab");
 
   const goTo = (path: string) => {
     dispatch(closeDrawer());
@@ -91,40 +93,27 @@ const LeftSection = ({
       addNavigationMap({
         url: window.location.pathname,
         scrollTop: scrollDivRef.current?.scrollTop || 0,
-      })
+      }),
     );
     navigate(path);
   };
 
-  const goSettings = () => {
-    dispatch(closeDrawer());
-    dispatch(
-      addNavigationMap({
-        url: window.location.pathname,
-        scrollTop: scrollDivRef.current?.scrollTop || 0,
-      })
-    );
-    navigate("/settings");
-  };
+  // Modal drawer (mobile): Escape closes, focus moves into the drawer.
+  useEffect(() => {
+    if (!leftSectionOpen) return;
+    const isMobile = window.matchMedia?.(MOBILE_QUERY).matches;
+    if (isMobile) {
+      sidebarRef.current
+        ?.querySelector<HTMLElement>(".drive-nav-item__link")
+        ?.focus();
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") dispatch(closeDrawer());
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [leftSectionOpen, dispatch]);
 
-  const closeDrawerEvent = useCallback(
-    (e: MouseEvent | TouchEvent) => {
-      if (!leftSectionOpen) return;
-
-      const target = e.target as HTMLElement;
-
-      const idsToIgnore = ["search-bar", "menu-icon", "header"];
-
-      if (!target || idsToIgnore.includes(target.id)) {
-        return;
-      }
-
-      dispatch(closeDrawer());
-    },
-    [leftSectionOpen]
-  );
-
-  const { wrapperRef } = useClickOutOfBounds(closeDrawerEvent, leftSectionOpen);
   const usedStorage = storageUsage?.used || 0;
   const totalStorage = storageUsage?.total || 0;
   const storagePercent = totalStorage
@@ -132,183 +121,163 @@ const LeftSection = ({
     : 0;
 
   return (
-    <div
-      ref={wrapperRef}
-      className={classNames(
-        "drive-sidebar fixed desktopMode:relative w-[257px] min-w-[257px] h-full z-20 desktopMode:z-0 animate-movement",
-        {
-          "-left-[257px] desktopMode:left-0": !leftSectionOpen,
-          "left-0": leftSectionOpen,
-        }
-      )}
-    >
-      <div className="drive-sidebar__content flex flex-col h-full select-none text-sm">
-        <div className="drive-new-wrap">
-          <div className="relative">
-            <button
-              type="button"
-              onClick={openDropdown}
-              className="drive-new-button"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5Z" />
-              </svg>
-              <span>New</span>
-            </button>
-            <AddNewDropdown
-              closeDropdown={closeDropdown}
-              isDropdownOpen={isDropdownOpen}
-            />
-          </div>
+    <>
+      <div
+        className={classNames("drive-sidebar__scrim", {
+          "drive-sidebar__scrim--open": leftSectionOpen,
+        })}
+        aria-hidden="true"
+        onClick={() => dispatch(closeDrawer())}
+      />
+      <aside
+        ref={sidebarRef}
+        id="drive-sidebar"
+        aria-label="Navigation"
+        className={classNames("drive-sidebar", {
+          "drive-sidebar--open": leftSectionOpen,
+        })}
+      >
+        <div className="drive-sidebar__drawer-brand">
+          <Logo size={32} />
+        </div>
+
+        <div className="drive-sidebar__new">
+          <button
+            type="button"
+            className="drive-new-button"
+            aria-haspopup="menu"
+            aria-expanded={!!newMenuAnchor}
+            onClick={openNewMenu}
+          >
+            <Icon name="add" size={24} />
+            <span>New</span>
+          </button>
         </div>
 
         <nav className="drive-nav" aria-label="File navigation">
-          <button
-            type="button"
-            className={classNames("drive-nav-item", {
-              "drive-nav-item--active": isHome,
-            })}
-            onClick={goHome}
-          >
-            <HomeIconOutline />
-            <span>Home</span>
-          </button>
-
-          <button
-            type="button"
-            className={classNames("drive-nav-item", {
-              "drive-nav-item--active": isMedia,
-            })}
-            onClick={() => goTo("/media")}
-          >
-            <PhotoIcon />
-            <span>Media</span>
-          </button>
-
-          <div className="drive-nav-tree">
+          <div className="drive-nav__group">
+            <NavItem
+              icon="home"
+              label="Home"
+              active={isHome}
+              onClick={() => goTo("/home")}
+            />
             <div
-              className={classNames(
-                "drive-nav-item drive-nav-tree__root",
-                {
-                  "drive-nav-item--active": isMyDrive || isHomeFolder,
-                }
-              )}
+              className={classNames("drive-nav-item", {
+                "drive-nav-item--active": isMyDrive,
+              })}
+              style={{ "--depth": 0 } as CSSProperties}
             >
               <button
                 type="button"
-                className="drive-nav-tree__toggle"
+                className="drive-nav-item__toggle"
                 aria-label={
                   isMyDriveOpen ? "Collapse My Drive" : "Expand My Drive"
                 }
                 aria-expanded={isMyDriveOpen}
                 onClick={() => setIsMyDriveOpen(!isMyDriveOpen)}
               >
-                <ChevronSolid
-                  className={classNames({ "-rotate-90": !isMyDriveOpen })}
-                />
+                <Icon name="arrow-right" size={20} />
               </button>
               <button
                 type="button"
-                className="drive-nav-tree__root-link"
+                className="drive-nav-item__link"
+                aria-current={isMyDrive ? "page" : undefined}
                 onClick={() => goTo("/my-drive")}
               >
-                <HomeListIcon />
-                <span>My Drive</span>
+                <Icon
+                  name="my-drive"
+                  filled={isMyDrive || isHomeFolder}
+                  size={20}
+                  className="drive-nav-item__icon"
+                />
+                <span className="drive-nav-item__label">My Drive</span>
               </button>
             </div>
-
             {isMyDriveOpen && rootFolders && rootFolders.length > 0 && (
-              <div className="drive-nav-tree__children">
-                {rootFolders.map((folder) => (
-                  <button
-                    type="button"
-                    className={classNames("drive-nav-tree__child", {
-                      "drive-nav-tree__child--active":
-                        location.pathname === `/folder/${folder._id}`,
-                    })}
-                    title={folder.name}
-                    key={folder._id}
-                    onClick={() => goTo(`/folder/${folder._id}`)}
-                  >
-                    <ChevronSolid className="-rotate-90" />
-                    <FolderIcon />
-                    <span>{folder.name}</span>
-                  </button>
-                ))}
-              </div>
+              <SidebarFolderTree folders={rootFolders} goTo={goTo} />
             )}
           </div>
 
-          <button
-            type="button"
-            className={classNames("drive-nav-item", {
-              "drive-nav-item--active": isRecent,
-            })}
-            onClick={() => goTo("/recent")}
-          >
-            <ClockIcon />
-            <span>Recent</span>
-          </button>
-
-          <div className="drive-nav__spacer drive-nav__spacer--grow" />
-
-          <button
-            type="button"
-            className={classNames("drive-nav-item", {
-              "drive-nav-item--active": isTrash,
-            })}
-            onClick={goTrash}
-          >
-            <TrashIcon />
-            <span>Trash</span>
-          </button>
-
-          <button
-            type="button"
-            className={classNames("drive-nav-item", {
-              "drive-nav-item--active": isStorage,
-            })}
-            onClick={() => goTo("/storage")}
-          >
-            <img
-              className="drive-nav-item__storage-icon"
-              src="/images/icon.png"
-              alt=""
+          <div className="drive-nav__group">
+            <NavItem
+              icon="media"
+              label="Media"
+              active={isMedia}
+              onClick={() => goTo("/media")}
             />
-            <span>Storage</span>
-          </button>
+            <NavItem
+              icon="recent"
+              label="Recent"
+              active={isRecent}
+              onClick={() => goTo("/recent")}
+            />
+          </div>
 
-          <button
-            type="button"
-            className={classNames(
-              "drive-nav-item desktopMode:hidden",
-              { "drive-nav-item--active": isSettings }
-            )}
-            onClick={goSettings}
-          >
-            <SettingsIcon />
-            <span>Settings</span>
-          </button>
-
-          <div className="drive-storage" aria-label="Storage usage">
-            {totalStorage > 0 && (
-              <div className="drive-storage__bar" aria-hidden="true">
-                <span style={{ width: `${storagePercent}%` }} />
-              </div>
-            )}
-            <p>
-              {formatStorageSize(usedStorage)}
+          <div className="drive-nav__group">
+            <NavItem
+              icon="trash"
+              label="Trash"
+              active={isTrash}
+              onClick={() => goTo("/trash")}
+            />
+            <NavItem
+              icon="storage"
+              label="Storage"
+              active={isStorage}
+              onClick={() => goTo("/storage")}
+            />
+            <div className="drive-storage-meter" aria-label="Storage usage">
               {totalStorage > 0 && (
-                <>
-                  {" "}of {formatStorageSize(totalStorage)}
-                </>
-              )}{" "}
-              used
-            </p>
+                <LinearProgress
+                  value={storagePercent}
+                  className="drive-storage-meter__bar"
+                  aria-label="Storage used"
+                />
+              )}
+              <p className="drive-storage-meter__text">
+                {formatStorageSize(usedStorage)}
+                {totalStorage > 0 && (
+                  <> of {formatStorageSize(totalStorage)}</>
+                )}{" "}
+                used
+              </p>
+            </div>
+          </div>
+
+          <div className="drive-nav__group drive-nav__group--mobile-only">
+            <NavItem
+              icon="settings"
+              label="Settings"
+              active={isSettings}
+              onClick={() => goTo("/settings")}
+            />
           </div>
         </nav>
-      </div>
-    </div>
+      </aside>
+
+      {!isTrash && !isSettings && !leftSectionOpen && (
+        <button
+          type="button"
+          className="drive-fab"
+          aria-label="New"
+          aria-haspopup="menu"
+          aria-expanded={!!newMenuAnchor}
+          onClick={openNewMenu}
+        >
+          <Icon name="add" size={28} />
+        </button>
+      )}
+
+      <AddNewDropdown
+        isDropdownOpen={!!newMenuAnchor}
+        closeDropdown={closeNewMenu}
+        anchorEl={newMenuAnchor}
+        placement={isFabAnchor ? "top-end" : "bottom-start"}
+        offset={isFabAnchor ? 8 : -(newMenuAnchor?.offsetHeight || 0)}
+        initialFocus={newMenuFocus}
+      />
+    </>
   );
 };
 

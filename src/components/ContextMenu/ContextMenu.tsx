@@ -1,17 +1,18 @@
-import React, { memo, useEffect, useState } from "react";
-import { useClickOutOfBounds, useUtils } from "../../hooks/utils";
-import TrashIcon from "../../icons/TrashIcon";
-import MultiSelectIcon from "../../icons/MultiSelectIcon";
-import RenameIcon from "../../icons/RenameIcon";
-import ShareIcon from "../../icons/ShareIcon";
-import DownloadIcon from "../../icons/DownloadIcon";
-import MoveIcon from "../../icons/MoveIcon";
-import RestoreIcon from "../../icons/RestoreIcon";
-import { FileInterface } from "../../types/file";
-import { useNavigate } from "react-router-dom";
+import React, { memo, useEffect } from "react";
+import { useNavigate } from "react-router";
+import { useUtils } from "../../hooks/utils";
 import { useActions } from "../../hooks/actions";
+import { useAppDispatch, useAppSelector } from "../../hooks/store";
+import {
+  setDetailsOpen,
+  setMainSelect,
+  setPopupSelect,
+} from "../../reducers/selected";
+import { toSelectionItem } from "../../hooks/itemMutations";
+import { useMultiSelectActions } from "../MultiSelectBar/useMultiSelectActions";
+import { FileInterface } from "../../types/file";
 import { FolderInterface } from "../../types/folders";
-import classNames from "classnames";
+import { Menu, MenuDivider, MenuItem } from "../ui";
 
 export interface ContextMenuProps {
   closeContext: () => void;
@@ -28,40 +29,18 @@ export interface ContextMenuProps {
   stopPropagation?: () => void;
 }
 
-const ContextMenuItem = ({
-  label,
-  icon,
-  onClick,
-  danger = false,
-}: {
-  label: string;
-  icon: React.ReactNode;
-  onClick: () => void;
-  danger?: boolean;
-}) => (
-  <button
-    type="button"
-    role="menuitem"
-    className={classNames(
-      "drive-context-menu__item",
-      danger && "drive-context-menu__item--danger"
-    )}
-    onClick={onClick}
-  >
-    <span className="drive-context-menu__icon" aria-hidden="true">
-      {icon}
-    </span>
-    <span>{label}</span>
-  </button>
-);
+type Action =
+  | "open"
+  | "rename"
+  | "trash"
+  | "delete"
+  | "restore"
+  | "move"
+  | "share"
+  | "download"
+  | "details";
 
 const ContextMenu: React.FC<ContextMenuProps> = memo((props) => {
-  const [fixedCoords, setFixedCoords] = useState({
-    X: 0,
-    Y: 0,
-    set: false,
-  });
-  const [animate, setAnimate] = useState(false);
   const {
     closeContext,
     contextSelected,
@@ -72,9 +51,9 @@ const ContextMenu: React.FC<ContextMenuProps> = memo((props) => {
     folder,
     parentBarMode,
   } = props;
-  const { wrapperRef } = useClickOutOfBounds(closeContext);
-  const { isTrash, isMedia } = useUtils();
+  const { isTrash } = useUtils();
   const navigate = useNavigate();
+  const dispatch = useAppDispatch();
   const {
     renameItem,
     trashItem,
@@ -83,62 +62,76 @@ const ContextMenu: React.FC<ContextMenuProps> = memo((props) => {
     openMoveItemModal,
     openShareItemModal,
     downloadItem,
-    selectItemMultiSelect,
   } = useActions({ quickItemMode });
+  const multi = useMultiSelectActions();
 
+  const itemId = file?._id || folder?._id || "";
+  const itemInSelection = useAppSelector(
+    (state) => !!state.selected.multiSelectMap[itemId]
+  );
+  const multiSelectCount = useAppSelector(
+    (state) => state.selected.multiSelectCount
+  );
+  const popupOpen = useAppSelector((state) => !!state.selected.popupModal.file);
+
+  // Acting on a selection of several items that includes the clicked one.
+  const isMultiVariant =
+    !parentBarMode && itemInSelection && multiSelectCount > 1;
+
+  // Close on scroll anywhere outside the menu (the primitive would otherwise
+  // keep it attached to the pointer position).
   useEffect(() => {
-    if (!wrapperRef.current) return;
+    const onScroll = (e: Event) => {
+      const target = e.target as Element | null;
+      if (target?.closest?.(".ui-menu")) return;
+      closeContext();
+    };
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("wheel", closeContext, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("wheel", closeContext);
+    };
+  }, [closeContext]);
 
-    const modalWidth = wrapperRef.current.clientWidth;
-    const modalHeight = wrapperRef.current.clientHeight;
-
-    const { innerWidth: windowWidth, innerHeight: windowHeight } = window;
-
-    let X = contextSelected.X;
-    let Y = contextSelected.Y;
-
-    if (X + modalWidth > windowWidth) {
-      X = windowWidth - modalWidth - 10;
-    }
-
-    if (Y + modalHeight > windowHeight) {
-      Y = windowHeight - modalHeight - 10;
-    }
-
-    setFixedCoords({
-      X,
-      Y,
-      set: true,
-    });
-  }, [wrapperRef, contextSelected.X, contextSelected.Y]);
-
-  const onAction = async (
-    action:
-      | "rename"
-      | "trash"
-      | "delete"
-      | "restore"
-      | "move"
-      | "share"
-      | "download"
-      | "multi-select"
-  ) => {
+  const onAction = async (action: Action) => {
     closeContext();
+    let done = false;
     switch (action) {
+      case "open":
+        if (folder) {
+          navigate(
+            isTrash ? `/folder-trash/${folder._id}` : `/folder/${folder._id}`
+          );
+        } else if (file) {
+          dispatch(
+            setPopupSelect({
+              type: quickItemMode ? "quick-item" : "file",
+              file,
+            })
+          );
+        }
+        break;
+      case "details": {
+        const item = toSelectionItem(file, folder, quickItemMode);
+        if (item) dispatch(setMainSelect(item));
+        dispatch(setDetailsOpen(true));
+        break;
+      }
       case "rename":
         await renameItem(file, folder);
         break;
       case "trash":
-        await trashItem(file, folder);
+        done = await trashItem(file, folder);
         break;
       case "delete":
-        await deleteItem(file, folder);
+        done = await deleteItem(file, folder);
         break;
       case "restore":
-        await restoreItem(file, folder);
+        done = await restoreItem(file, folder);
         break;
       case "move":
-        await openMoveItemModal(file, folder);
+        openMoveItemModal(file, folder);
         break;
       case "share":
         openShareItemModal(file);
@@ -146,155 +139,133 @@ const ContextMenu: React.FC<ContextMenuProps> = memo((props) => {
       case "download":
         downloadItem(file, folder);
         break;
-      case "multi-select":
-        selectItemMultiSelect(file, folder);
     }
 
-    if (
-      folder &&
-      parentBarMode &&
-      ["trash", "delete", "restore"].includes(action)
-    ) {
-      if (folder.parent === "/") {
-        navigate("/trash");
+    // The folder being viewed is gone from here: go to its parent.
+    if (folder && parentBarMode && done) {
+      const parent = folder.parent || "/";
+      if (action === "trash") {
+        navigate(parent === "/" ? "/my-drive" : `/folder/${parent}`);
       } else {
-        navigate(`/folder-trash/${folder.parent}`);
+        navigate(parent === "/" ? "/trash" : `/folder-trash/${parent}`);
       }
     }
   };
 
-  useEffect(() => {
-    setAnimate(true);
-  }, []);
+  const itemName = file?.filename || folder?.name || "";
+  const canMove = !isTrash;
 
-  const showMultiSelect = !parentBarMode;
-  const showRename = !isTrash && !isMedia;
-  const showShare = !folderMode && !isTrash;
-  const showDownload = !isTrash;
-  const showMove = !isTrash && !isMedia;
-  const showSecondaryGroup = showMultiSelect || showShare || showMove;
+  let content: React.ReactNode;
 
-  const outterWrapperClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    e.stopPropagation();
-    if ((e.target as HTMLDivElement).id !== "context-wrapper") {
-      return;
-    }
-    closeContext();
-  };
+  if (isMultiVariant) {
+    content = isTrash ? (
+      <>
+        <MenuItem icon="restore" onSelect={multi.restoreItems}>
+          Restore
+        </MenuItem>
+        <MenuItem icon="delete-forever" onSelect={multi.deleteItems}>
+          Delete forever
+        </MenuItem>
+      </>
+    ) : (
+      <>
+        <MenuItem icon="download" onSelect={multi.downloadItems}>
+          Download
+        </MenuItem>
+        {canMove && <MenuDivider />}
+        {canMove && (
+          <MenuItem icon="move" onSelect={multi.moveItems}>
+            Move
+          </MenuItem>
+        )}
+        <MenuDivider />
+        <MenuItem icon="delete" onSelect={multi.trashItems}>
+          Move to trash
+        </MenuItem>
+      </>
+    );
+  } else if (isTrash) {
+    content = (
+      <>
+        <MenuItem icon="restore" onSelect={() => onAction("restore")}>
+          Restore
+        </MenuItem>
+        <MenuItem icon="delete-forever" onSelect={() => onAction("delete")}>
+          Delete forever
+        </MenuItem>
+      </>
+    );
+  } else {
+    const showOpen = !parentBarMode && !popupOpen;
+    const showDetails = !parentBarMode && !popupOpen;
+    const showShare = !folderMode && !!file;
+    content = (
+      <>
+        {showOpen && (
+          <>
+            <MenuItem
+              icon={folder ? "folder-open" : "visibility"}
+              onSelect={() => onAction("open")}
+            >
+              {folder ? "Open" : "Preview"}
+            </MenuItem>
+            <MenuDivider />
+          </>
+        )}
+        <MenuItem icon="download" onSelect={() => onAction("download")}>
+          Download
+        </MenuItem>
+        <MenuItem icon="rename" onSelect={() => onAction("rename")}>
+          Rename
+        </MenuItem>
+        {(showShare || canMove) && <MenuDivider />}
+        {showShare && (
+          <MenuItem icon="share" onSelect={() => onAction("share")}>
+            Share
+          </MenuItem>
+        )}
+        {canMove && (
+          <MenuItem icon="move" onSelect={() => onAction("move")}>
+            Move
+          </MenuItem>
+        )}
+        {showDetails && <MenuDivider />}
+        {showDetails && (
+          <MenuItem icon="info" onSelect={() => onAction("details")}>
+            {folder ? "Folder information" : "File information"}
+          </MenuItem>
+        )}
+        <MenuDivider />
+        <MenuItem icon="delete" onSelect={() => onAction("trash")}>
+          Move to trash
+        </MenuItem>
+      </>
+    );
+  }
+
+  if (!contextSelected.selected) return null;
 
   return (
     <div
-      id="context-wrapper"
-      className="w-screen dynamic-height absolute top-0 left-0 right-0 bottom-0 z-50 flex justify-center items-center flex-col"
-      onClick={outterWrapperClick}
+      className="drive-context-host"
+      onClick={(e) => {
+        e.stopPropagation();
+        stopPropagation?.();
+      }}
     >
-      <div
-        onClick={(event) => {
-          event.stopPropagation();
-          stopPropagation?.();
-        }}
-        ref={wrapperRef}
-        className={classNames(
-          "drive-context-menu",
-          {
-            "drive-context-menu--hidden": !animate,
-            "drive-context-menu--visible": animate,
-          }
-        )}
-        role="menu"
+      <Menu
+        open
+        onClose={closeContext}
+        anchorPoint={{ x: contextSelected.X, y: contextSelected.Y }}
+        minWidth={280}
+        initialFocus="menu"
+        sheet="touch"
+        sheetTitle={isMultiVariant ? `${multiSelectCount} selected` : itemName}
+        className="drive-context-menu"
         aria-label="Item actions"
-        style={
-          fixedCoords.set
-            ? {
-                left: `${fixedCoords.X}px`,
-                top: `${fixedCoords.Y}px`,
-              }
-            : {}
-        }
       >
-        {!isTrash && (
-          <>
-            <div className="drive-context-menu__group">
-              {showDownload && (
-                <ContextMenuItem
-                  label="Download"
-                  icon={<DownloadIcon />}
-                  onClick={() => onAction("download")}
-                />
-              )}
-              {showRename && (
-                <ContextMenuItem
-                  label="Rename"
-                  icon={<RenameIcon />}
-                  onClick={() => onAction("rename")}
-                />
-              )}
-            </div>
-
-            {showSecondaryGroup && (
-              <>
-                <div className="drive-context-menu__divider" />
-                <div className="drive-context-menu__group">
-                  {showMultiSelect && (
-                    <ContextMenuItem
-                      label="Multi-select"
-                      icon={<MultiSelectIcon />}
-                      onClick={() => onAction("multi-select")}
-                    />
-                  )}
-                  {showShare && (
-                    <ContextMenuItem
-                      label="Share"
-                      icon={<ShareIcon />}
-                      onClick={() => onAction("share")}
-                    />
-                  )}
-                  {showMove && (
-                    <ContextMenuItem
-                      label="Move"
-                      icon={<MoveIcon />}
-                      onClick={() => onAction("move")}
-                    />
-                  )}
-                </div>
-              </>
-            )}
-
-            <div className="drive-context-menu__divider" />
-            <div className="drive-context-menu__group">
-              <ContextMenuItem
-                label="Move to trash"
-                icon={<TrashIcon />}
-                onClick={() => onAction("trash")}
-              />
-            </div>
-          </>
-        )}
-
-        {isTrash && (
-          <div className="drive-context-menu__group">
-            {showMultiSelect && (
-              <ContextMenuItem
-                label="Multi-select"
-                icon={<MultiSelectIcon />}
-                onClick={() => onAction("multi-select")}
-              />
-            )}
-            <ContextMenuItem
-              label="Restore"
-              icon={<RestoreIcon />}
-              onClick={() => onAction("restore")}
-            />
-            <div className="drive-context-menu__divider" />
-            <ContextMenuItem
-              label="Delete permanently"
-              icon={<TrashIcon />}
-              danger={true}
-              onClick={() => onAction("delete")}
-            />
-          </div>
-        )}
-      </div>
+        {content}
+      </Menu>
     </div>
   );
 });

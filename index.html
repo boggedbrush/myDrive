@@ -1,15 +1,34 @@
 <!DOCTYPE html>
-
-<html>
+<html lang="en">
   <head>
-    <title>myDrive</title>
-    <link rel="icon" href="/images/icon.png" />
-    <link rel="shortcut icon" type="image/png" href="/images/icon.png" />
-    <link rel="shortcut icon" sizes="192x192" href="/images/icon.png" />
-    <link rel="apple-touch-icon" href="/images/icon.png" />
-
+    <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>myDrive</title>
+    <meta name="description" content="myDrive - your self-hosted file storage" />
+    <meta name="theme-color" content="#f8fafd" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1b1b1b" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" type="image/svg+xml" href="/images/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/images/apple-touch-icon.png" />
+    <script>
+      // Applies the saved theme before first paint (no flash). Mirrors
+      // applyTheme() in src/theme/theme.ts; keep the storage key in sync.
+      (function () {
+        try {
+          var pref = localStorage.getItem("theme-preference");
+          if (pref !== "light" && pref !== "dark") pref = "system";
+          var dark =
+            pref === "dark" ||
+            (pref === "system" &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          var root = document.documentElement;
+          root.setAttribute("data-theme", dark ? "dark" : "light");
+          root.setAttribute("data-theme-preference", pref);
+          root.style.colorScheme = dark ? "dark" : "light";
+        } catch (e) {}
+      })();
+    </script>
   </head>
 
   <body>

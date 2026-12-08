@@ -1,9 +1,8 @@
 import { useState } from "react";
-import CloseIcon from "../../icons/CloseIcon";
-import classNames from "classnames";
-import { toast } from "react-toastify";
 import { changePasswordAPI } from "../../api/userAPI";
 import { AxiosError } from "axios";
+import { Button, Dialog, showSnackbar } from "../ui";
+import { PasswordField } from "../LoginPage/AuthCard";
 
 interface SettingsChangePasswordPopupProps {
   closePopup: () => void;
@@ -60,20 +59,21 @@ const SettingsChangePasswordPopup: React.FC<
     return "";
   })();
 
-  const submitPasswordChange = async (e: React.FormEvent<HTMLFormElement>) => {
+  const mismatch = errorMessage === "Passwords do not match";
+
+  const submitPasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (inputDisabled) return;
     setLoadingChangePassword(true);
     try {
-      await toast.promise(changePasswordAPI(currentPassword, newPassword), {
-        pending: "Changing password...",
-        success: "Password Changed",
-      });
+      await changePasswordAPI(currentPassword, newPassword);
+      showSnackbar("Password changed");
       closePopup();
     } catch (e) {
       if (e instanceof AxiosError && e.response?.status === 401) {
-        toast.error("Incorrect password");
+        showSnackbar("Incorrect current password");
       } else {
-        toast.error("Error changing password");
+        showSnackbar("Couldn\u2019t change the password. Try again.");
       }
       console.log("Error changing password", e);
     } finally {
@@ -81,98 +81,56 @@ const SettingsChangePasswordPopup: React.FC<
     }
   };
 
-  const outterWrapperClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).id !== "outer-wrapper") return;
-    closePopup();
-  };
-
   return (
-    <div
-      id="outer-wrapper"
-      className="drive-settings-modal"
-      onClick={outterWrapperClick}
-    >
-      <div
-        className="drive-settings-dialog animate"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="change-password-title"
-      >
-        <header className="drive-settings-dialog__header">
-          <div>
-            <h2 id="change-password-title">Change password</h2>
-            <p>Use at least 6 characters for your new password.</p>
-          </div>
-          <button
-            type="button"
-            className="drive-settings-dialog__close"
-            aria-label="Close password dialog"
-            onClick={closePopup}
+    <Dialog
+      open
+      onClose={closePopup}
+      title="Change password"
+      description="Use at least 6 characters for your new password."
+      actions={
+        <>
+          <Button variant="text" onClick={closePopup}>
+            Cancel
+          </Button>
+          <Button
+            variant="filled"
+            type="submit"
+            form="change-password-form"
+            disabled={inputDisabled}
           >
-            <CloseIcon />
-          </button>
-        </header>
-        <form className="drive-settings-dialog__form" onSubmit={submitPasswordChange}>
-          <label className="drive-settings-field">
-            <span>Current password</span>
-            <input
-              className="drive-settings-field__input"
-              type="password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-            />
-          </label>
-
-          <label className="drive-settings-field">
-            <span>New password</span>
-            <input
-              className="drive-settings-field__input"
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-            />
-          </label>
-
-          <label className="drive-settings-field">
-            <span>Confirm new password</span>
-            <input
-              className="drive-settings-field__input"
-              type="password"
-              value={verifyNewPassword}
-              onChange={(e) => setVerifyNewPassword(e.target.value)}
-            />
-          </label>
-
-          {errorMessage && (
-            <p className="drive-settings-field__error" role="alert">
-              {errorMessage}
-            </p>
-          )}
-
-          <footer className="drive-settings-dialog__actions">
-            <button
-              type="button"
-              className="drive-settings-dialog__secondary"
-              onClick={closePopup}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className={classNames(
-                "drive-settings-dialog__primary",
-                {
-                  "drive-settings-dialog__primary--disabled": inputDisabled,
-                }
-              )}
-              disabled={inputDisabled}
-            >
-              Change password
-            </button>
-          </footer>
-        </form>
-      </div>
-    </div>
+            Change password
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="change-password-form"
+        className="settings-password-form"
+        onSubmit={submitPasswordChange}
+        noValidate
+      >
+        <PasswordField
+          label="Current password"
+          autoComplete="current-password"
+          value={currentPassword}
+          onChange={(e) => setCurrentPassword(e.target.value)}
+        />
+        <PasswordField
+          label="New password"
+          autoComplete="new-password"
+          value={newPassword}
+          onChange={(e) => setNewPassword(e.target.value)}
+          error={(mismatch ? "" : errorMessage) || undefined}
+        />
+        <PasswordField
+          label="Confirm new password"
+          autoComplete="new-password"
+          value={verifyNewPassword}
+          onChange={(e) => setVerifyNewPassword(e.target.value)}
+          error={(mismatch ? errorMessage : "") || undefined}
+        />
+      </form>
+    </Dialog>
   );
 };
 

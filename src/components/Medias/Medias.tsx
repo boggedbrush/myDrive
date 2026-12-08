@@ -1,54 +1,98 @@
-import classNames from "classnames";
-import React, { memo, useEffect, useRef, useState } from "react";
+import React, { memo, useEffect, useMemo } from "react";
+import { useLocation } from "react-router";
 import MediaItem from "../MediaItem/MediaItem";
 import { useFiles } from "../../hooks/files";
 import MultiSelectBar from "../MultiSelectBar/MultiSelectBar";
 import { useInfiniteScroll } from "../../hooks/infiniteScroll";
 import { useAppDispatch, useAppSelector } from "../../hooks/store";
-import { setMediaFilter, setSortBy } from "../../reducers/filter";
-import Spinner from "../Spinner/Spinner";
-import { removeNavigationMap } from "../../reducers/selected";
+import {
+  MEDIA_SORT_STORAGE_KEY,
+  setMediaFilter,
+  setMediaSortBy,
+} from "../../reducers/filter";
+import { removeNavigationMap, resetMultiSelect } from "../../reducers/selected";
+import { FileInterface } from "../../types/file";
+import { Chip, CircularProgress, Icon, Skeleton } from "../ui";
+
+const FILTERS = [
+  { value: "all", label: "All" },
+  { value: "photos", label: "Photos" },
+  { value: "videos", label: "Videos" },
+] as const;
+
+const SORT_LABELS: Record<string, string> = {
+  date_desc: "Newest first",
+  date_asc: "Oldest first",
+  alp_asc: "Name A to Z",
+  alp_desc: "Name Z to A",
+};
+
+const EMPTY_TEXT: Record<string, { title: string; text: string }> = {
+  all: {
+    title: "No photos or videos",
+    text: "Photos and videos you upload will show up here.",
+  },
+  photos: {
+    title: "No photos",
+    text: "Photos you upload will show up here.",
+  },
+  videos: {
+    title: "No videos",
+    text: "Videos you upload will show up here.",
+  },
+};
+
+// Grouped by month: dense enough for small libraries, still scannable for big ones.
+const dayLabel = (iso: string, now: Date) => {
+  const date = new Date(iso);
+  if (isNaN(date.getTime())) return "Unknown date";
+  const sameMonth =
+    date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth();
+  if (sameMonth) return "This month";
+  return date.toLocaleDateString(undefined, {
+    month: "long",
+    year: "numeric",
+  });
+};
+
+type Group = { key: string; label: string | null; files: FileInterface[] };
 
 const Medias = memo(
-  ({ scrollDivRef }: { scrollDivRef: React.RefObject<HTMLDivElement> }) => {
+  ({ scrollDivRef }: { scrollDivRef: React.RefObject<HTMLDivElement | null> }) => {
     const {
       data: files,
-      fetchNextPage: filesFetchNextPage,
-      isFetchingNextPage: isFetchingNextPageState,
+      fetchNextPage,
+      hasNextPage,
+      isFetchingNextPage,
       isLoading: isLoadingFiles,
     } = useFiles();
-    const [initialLoad, setInitialLoad] = useState(true);
     const { sentinelRef, reachedIntersect } = useInfiniteScroll();
-    const sortBy = useAppSelector((state) => state.filter.sortBy);
+    const { pathname } = useLocation();
+    const sortBy = useAppSelector((state) => state.filter.mediaSortBy);
     const mediaFilter = useAppSelector((state) => state.filter.mediaFilter);
-    const navigationMap = useAppSelector((state) => {
-      return state.selected.navigationMap[window.location.pathname];
-    });
-    const isFetchingNextPage = useRef(false);
+    const navigationMap = useAppSelector(
+      (state) => state.selected.navigationMap[pathname]
+    );
+    const selectionActive = useAppSelector(
+      (state) => state.selected.multiSelectCount > 0
+    );
 
     const dispatch = useAppDispatch();
 
+    // Infinite scroll: keep fetching while the sentinel is visible.
     useEffect(() => {
-      if (initialLoad) {
-        setInitialLoad(false);
-        return;
-      } else if (!files || isFetchingNextPage.current) {
-        return;
+      if (reachedIntersect && hasNextPage && !isFetchingNextPage && !isLoadingFiles) {
+        fetchNextPage();
       }
-      if (reachedIntersect && !isLoadingFiles) {
-        isFetchingNextPage.current = true;
-        filesFetchNextPage().then(() => {
-          isFetchingNextPage.current = false;
-        });
-      }
-    }, [reachedIntersect, initialLoad, isLoadingFiles]);
+    }, [reachedIntersect, hasNextPage, isFetchingNextPage, isLoadingFiles, fetchNextPage, files]);
 
+    // Restore a saved scroll position once the first page is in.
     useEffect(() => {
-      if (!initialLoad && navigationMap) {
+      if (!isLoadingFiles && navigationMap) {
         scrollDivRef.current?.scrollTo(0, navigationMap.scrollTop);
-        dispatch(removeNavigationMap(window.location.pathname));
+        dispatch(removeNavigationMap(pathname));
       }
-    }, [initialLoad, navigationMap, window.location.pathname]);
+    }, [isLoadingFiles, navigationMap, pathname, dispatch, scrollDivRef]);
 
     const switchOrderSortBy = () => {
       let newSortBy = "";
@@ -75,102 +119,133 @@ const Medias = memo(
         }
       }
 
-      dispatch(setSortBy(newSortBy));
-    };
-
-    const mediaFilterOnChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-      const value = e.target.value;
-
-      dispatch(setMediaFilter(value));
-    };
-
-    const title = (() => {
-      if (mediaFilter === "all") {
-        return "Photos and Videos";
-      } else if (mediaFilter === "photos") {
-        return "Photos";
-      } else if (mediaFilter === "videos") {
-        return "Videos";
+      dispatch(setMediaSortBy(newSortBy));
+      try {
+        window.localStorage.setItem(MEDIA_SORT_STORAGE_KEY, newSortBy);
+      } catch {
+        // Not remembered when storage is unavailable.
       }
-    })();
+    };
+
+    // Date headings only make sense when the list is ordered by date.
+    const groupByDate = sortBy === "date_desc" || sortBy === "date_asc";
+    const groups = useMemo<Group[]>(() => {
+      const all = files?.pages.flat() ?? [];
+      if (!groupByDate) return all.length ? [{ key: "all", label: null, files: all }] : [];
+      const now = new Date();
+      const result: Group[] = [];
+      for (const file of all) {
+        const label = dayLabel(file.uploadDate, now);
+        const last = result[result.length - 1];
+        if (last && last.label === label) last.files.push(file);
+        else result.push({ key: `${label}-${file._id}`, label, files: [file] });
+      }
+      return result;
+    }, [files, groupByDate]);
+
+    const isEmpty = !isLoadingFiles && groups.length === 0;
+    const empty = EMPTY_TEXT[mediaFilter] ?? EMPTY_TEXT.all;
+    const sortLabel = SORT_LABELS[sortBy] ?? SORT_LABELS.date_desc;
+    const sortDescending = sortBy === "date_desc" || sortBy === "alp_desc";
 
     return (
       <div
-        className="drive-content drive-media-content w-full overflow-y-scroll select-none"
+        className="drive-content media-page select-none"
         ref={scrollDivRef}
+        onClick={(e) => {
+          const target = e.target as HTMLElement;
+          if (target.closest(".media-tile, button, [role='toolbar']")) return;
+          if (selectionActive) dispatch(resetMultiSelect());
+        }}
       >
-        <div className="drive-media-content__heading flex flex-row justify-between items-center">
-          <h2 className={classNames("m-0 text-xl font-medium")}>{title}</h2>
-          <div className="flex flex-row items-center">
-            <button
-              type="button"
-              className="drive-sort__direction mr-2"
-              aria-label="Reverse media sort order"
-              onClick={switchOrderSortBy}
-            >
-              <svg
-                className="h-3 w-3 cursor-pointer animate"
-                width="6"
-                height="10"
-                viewBox="0 0 6 10"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-                style={
-                  sortBy === "date_desc" || sortBy === "alp_desc"
-                    ? { transform: "scaleY(-1)" }
-                    : {}
-                }
-              >
-                <g id="upload">
-                  <path
-                    id="Path"
-                    d="M5.58035 2.51616L3.20339 0.139199C3.01776 -0.0463997 2.71681 -0.0463997 2.53119 0.139199L0.154195 2.51616C-0.0282007 2.70502 -0.0229639 3.00597 0.165894 3.18836C0.350128 3.3663 0.642189 3.3663 0.826423 3.18836L2.39191 1.62288V9.50781C2.39191 9.77037 2.60475 9.98321 2.86731 9.98321C3.12988 9.98321 3.34272 9.77037 3.34272 9.50781V1.6229L4.90821 3.18839C5.09706 3.37079 5.39801 3.36555 5.58041 3.17669C5.75829 2.99246 5.75829 2.7004 5.58035 2.51616Z"
-                    fill="currentColor"
-                  />
-                </g>
-              </svg>
-            </button>
-            <select
-              className="text-sm font-medium appearance-none"
-              onChange={mediaFilterOnChange}
-              value={mediaFilter}
-            >
-              <option value="all">All</option>
-              <option value="photos">Photos</option>
-              <option value="videos">Videos</option>
-            </select>
-          </div>
-        </div>
-        {!isLoadingFiles && (
-          <div
-            className={classNames(
-              "grid grid-cols-[repeat(auto-fill,minmax(100px,1fr))] gap-[2px] p-0 desktopMode:px-[40px]"
+        <div className="media-page__inner">
+          <h1 className="media-page__title">Media</h1>
+
+          <div className="media-page__toolbar">
+            {selectionActive ? (
+              <div className="media-page__selection">
+                <MultiSelectBar />
+              </div>
+            ) : (
+              <>
+                <div
+                  className="media-page__chips"
+                  role="group"
+                  aria-label="Filter media"
+                >
+                  {FILTERS.map((filter) => (
+                    <Chip
+                      key={filter.value}
+                      label={filter.label}
+                      selected={mediaFilter === filter.value}
+                      onClick={() => dispatch(setMediaFilter(filter.value))}
+                    />
+                  ))}
+                </div>
+                <Chip
+                  className="media-page__sort"
+                  label={sortLabel}
+                  icon={
+                    <Icon
+                      name={sortDescending ? "arrow-downward" : "arrow-upward"}
+                      size={18}
+                    />
+                  }
+                  aria-label={`Sort order: ${sortLabel}. Click to reverse.`}
+                  onClick={switchOrderSortBy}
+                />
+              </>
             )}
-          >
-            <div className="fixed bottom-0 flex justify-center items-center right-0 left-0 z-10">
-              <MultiSelectBar />
+          </div>
+
+          {isLoadingFiles && (
+            <div
+              className="media-grid"
+              aria-busy="true"
+              aria-label="Loading media"
+            >
+              {Array.from({ length: 24 }).map((_, i) => (
+                <Skeleton
+                  key={i}
+                  variant="rounded"
+                  className="media-grid__skeleton"
+                />
+              ))}
             </div>
-            {files?.pages.map((filePage, index) => (
-              <React.Fragment key={index}>
-                {filePage.map((file) => (
-                  <MediaItem file={file} key={file._id} />
-                ))}
-              </React.Fragment>
+          )}
+
+          {isEmpty && (
+            <div className="media-empty" role="status">
+              <div className="media-empty__art" aria-hidden="true">
+                <Icon name="image" size={56} />
+              </div>
+              <h2 className="media-empty__title">{empty.title}</h2>
+              <p className="media-empty__text">{empty.text}</p>
+            </div>
+          )}
+
+          {!isLoadingFiles &&
+            groups.map((group) => (
+              <section className="media-group" key={group.key}>
+                {group.label && (
+                  <h2 className="media-group__heading">{group.label}</h2>
+                )}
+                <div className="media-grid">
+                  {group.files.map((file) => (
+                    <MediaItem file={file} key={file._id} />
+                  ))}
+                </div>
+              </section>
             ))}
-          </div>
-        )}
-        {isLoadingFiles && (
-          <div className="w-full flex justify-center items-center h-full">
-            <Spinner />
-          </div>
-        )}
-        {isFetchingNextPageState && (
-          <div className="w-full flex justify-center items-center mt-4">
-            <Spinner />
-          </div>
-        )}
-        {/* @ts-ignore */}
-        <div ref={sentinelRef} className="h-1"></div>
+
+          {isFetchingNextPage && (
+            <div className="media-page__more">
+              <CircularProgress size={32} aria-label="Loading more" />
+            </div>
+          )}
+          
+          <div ref={sentinelRef} className="h-1"></div>
+        </div>
       </div>
     );
   }

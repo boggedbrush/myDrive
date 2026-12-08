@@ -1,0 +1,1256 @@
+// =============================================================================
+// File browser: page header + breadcrumbs, toolbar row, list table, grid
+// sections, home suggestions, empty / loading / error states, drag & drop.
+// Components: Dataform, Folders, FolderItem, Files, FileItem, QuickAccess,
+// QuickAccessItem, ParentBar, Browser* (src/components).
+// =============================================================================
+@use "../mixins" as *;
+
+// Hover / pressed fills without pseudo-elements (rows hold menus and inputs).
+@function hover-on($base, $amount: 8%) {
+  @return color-mix(in srgb, var(--color-on-surface) $amount, $base);
+}
+
+// ---------------------------------------------------------------------------
+// Frame
+// ---------------------------------------------------------------------------
+.browser {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  flex: 1 1 auto;
+  flex-direction: column;
+  color: var(--color-on-surface);
+}
+
+.drive-content.browser__scroll {
+  height: auto;
+  min-height: 0;
+  flex: 1 1 auto;
+  padding: 0 12px 24px;
+  overflow-y: auto;
+  container-name: browser;
+  container-type: inline-size;
+  outline: none;
+
+  @include mobile {
+    padding: 0 4px 96px;
+  }
+}
+
+.browser__inner {
+  min-width: 0;
+  min-height: 100%;
+}
+
+.browser__sentinel {
+  height: 1px;
+}
+
+.browser__more {
+  display: flex;
+  justify-content: center;
+  padding: 16px 0 8px;
+}
+
+// ---------------------------------------------------------------------------
+// Header row: title / breadcrumbs + view toggle + details button
+// ---------------------------------------------------------------------------
+.browser-header {
+  display: flex;
+  min-height: 64px;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 16px 0 24px;
+
+  @include mobile {
+    min-height: 56px;
+    padding: 4px 8px 0 16px;
+  }
+}
+
+.browser-header__title {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+}
+
+.browser-title {
+  margin: 0;
+  color: var(--color-on-surface);
+  font: var(--type-headline-small);
+  @include truncate;
+
+  @include mobile {
+    font: var(--type-title-large);
+  }
+}
+
+.browser-header__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.browser-header__info {
+  @include mobile {
+    display: none !important;
+  }
+}
+
+// Drive's segmented list/grid toggle
+.browser-view-toggle-compact {
+  display: none !important;
+
+  @include mobile {
+    display: inline-flex !important;
+  }
+}
+
+.browser-view-toggle {
+  display: inline-flex;
+  height: 32px;
+  overflow: hidden;
+  border: 1px solid var(--color-outline);
+  border-radius: var(--shape-full);
+
+  @include mobile {
+    display: none !important;
+  }
+}
+
+.browser-view-toggle__segment {
+  @include reset-button;
+  display: inline-flex;
+  width: 56px;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  color: var(--color-on-surface-variant);
+  cursor: pointer;
+  transition: background-color var(--motion-duration-short3) linear;
+
+  & + & {
+    border-left: 1px solid var(--color-outline);
+  }
+
+  &:hover {
+    background: hover-on(transparent);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: -3px;
+  }
+
+  &--selected {
+    background: var(--color-secondary-container);
+    color: var(--color-on-secondary-container);
+
+    &:hover {
+      background: color-mix(
+        in srgb,
+        var(--color-on-secondary-container) 8%,
+        var(--color-secondary-container)
+      );
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Breadcrumbs (ParentBar)
+// ---------------------------------------------------------------------------
+.browser-crumbs {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+}
+
+// Hidden copy of the path at natural width; ParentBar measures it to decide
+// how many ancestors fit. Out of flow, invisible, not focusable.
+.browser-crumbs__measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  margin: 0 0 0 -12px;
+  padding: 0;
+  visibility: hidden;
+  pointer-events: none;
+  list-style: none;
+  white-space: nowrap;
+
+  > li {
+    flex: none;
+  }
+
+  .browser-crumb {
+    max-width: none;
+  }
+}
+
+.browser-crumbs__back {
+  display: none !important;
+  margin-right: 4px;
+
+  @include mobile {
+    display: inline-flex !important;
+    margin-left: -8px;
+  }
+}
+
+.browser-crumbs__list {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  margin: 0 0 0 -12px;
+  padding: 0;
+  list-style: none;
+
+  @include mobile {
+    margin-left: -4px;
+  }
+}
+
+// Ancestors never shrink or truncate: when they do not fit they collapse into
+// the overflow menu instead (see ParentBar).
+.browser-crumbs__ancestor {
+  display: flex;
+  flex: none;
+  align-items: center;
+
+  @include mobile {
+    display: none;
+  }
+}
+
+.browser-crumbs__current {
+  display: flex;
+  min-width: 48px;
+  flex: 0 1 auto;
+}
+
+.browser-crumbs__sep {
+  flex: none;
+  color: var(--color-on-surface-variant);
+}
+
+.browser-crumb {
+  @include reset-button;
+  display: inline-flex;
+  height: 40px;
+  min-width: 0;
+  align-items: center;
+  padding: 0 12px;
+  border-radius: var(--shape-full);
+  color: var(--color-on-surface-variant);
+  cursor: pointer;
+  font: var(--type-headline-small);
+  transition: background-color var(--motion-duration-short3) linear;
+  @include truncate;
+
+  &:hover {
+    background: hover-on(transparent);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: -2px;
+  }
+
+  &--overflow {
+    width: 40px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  &--current {
+    max-width: 100%;
+    padding-right: 4px;
+    color: var(--color-on-surface);
+  }
+
+  &--drop {
+    background: var(--color-selected);
+    color: var(--color-on-selected);
+    outline: 2px solid var(--color-primary);
+    outline-offset: -2px;
+  }
+
+  @include mobile {
+    font: var(--type-title-large);
+  }
+}
+
+.browser-crumb__label {
+  min-width: 0;
+  @include truncate;
+}
+
+.browser-crumb__caret {
+  flex: none;
+  margin-left: 2px;
+}
+
+// ---------------------------------------------------------------------------
+// Toolbar row (filter chips / selection toolbar)
+// ---------------------------------------------------------------------------
+.browser-toolbar {
+  display: flex;
+  min-height: 56px;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px 4px 24px;
+
+  @include mobile {
+    min-height: 52px;
+    padding: 0 8px 4px 16px;
+  }
+}
+
+.browser-toolbar--empty {
+  min-height: 16px;
+
+  @include mobile {
+    min-height: 8px;
+  }
+}
+
+.browser-toolbar__selection {
+  display: flex;
+  min-width: 0;
+  flex: 0 1 auto;
+  align-items: center;
+
+  &:empty {
+    display: none;
+  }
+
+  .browser-toolbar--selecting & {
+    flex: 1 1 auto;
+  }
+}
+
+// The item context menu mount must not take a grid cell in rows.
+.browser-menu-mount {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+}
+
+.browser-toolbar__chips {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+
+  &:empty {
+    display: none;
+  }
+}
+
+// Trash notice
+.browser-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 12px 16px;
+  padding: 12px 16px;
+  border-radius: var(--shape-sm);
+  background: var(--color-surface-container);
+  color: var(--color-on-surface-variant);
+  font: var(--type-body-medium);
+
+  @include mobile {
+    margin: 0 8px 12px;
+  }
+}
+
+.browser-banner__icon {
+  flex: none;
+}
+
+// ---------------------------------------------------------------------------
+// Sections (Folders / Files / Suggested ...)
+// ---------------------------------------------------------------------------
+.browser-section {
+  margin-bottom: 8px;
+}
+
+.browser-section__header {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 12px;
+
+  h2 {
+    margin: 0;
+    color: var(--color-on-surface);
+    font: var(--type-title-small);
+  }
+
+  @include mobile {
+    padding: 0 8px;
+  }
+}
+
+.browser-section__toggle {
+  @include reset-button;
+  display: inline-flex;
+  height: 36px;
+  align-items: center;
+  gap: 4px;
+  margin-left: -8px;
+  padding: 0 12px 0 4px;
+  border-radius: var(--shape-full);
+  cursor: pointer;
+
+  &:hover {
+    background: hover-on(transparent);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: -2px;
+  }
+
+  h2 {
+    font: var(--type-title-medium);
+    font-size: 16px;
+  }
+}
+
+.browser-section__caret {
+  color: var(--color-on-surface-variant);
+  transition: transform var(--motion-duration-short4) var(--ease-standard);
+
+  &--closed {
+    transform: rotate(-90deg);
+  }
+}
+
+.browser-section__actions {
+  display: flex;
+  align-items: center;
+}
+
+.browser-section__body {
+  padding: 0 12px 8px;
+
+  @include mobile {
+    padding: 0 8px 8px;
+  }
+}
+
+// Sort button ("Name ↑") used in grid headers and the mobile list
+.browser-sort {
+  display: inline-flex;
+  align-items: center;
+}
+
+.browser-sort__field,
+.browser-sort__direction {
+  @include reset-button;
+  display: inline-flex;
+  height: 36px;
+  align-items: center;
+  border-radius: var(--shape-full);
+  color: var(--color-on-surface);
+  cursor: pointer;
+  font: var(--type-title-small);
+
+  &:hover {
+    background: hover-on(transparent);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: -2px;
+  }
+}
+
+.browser-sort__field {
+  padding: 0 8px 0 12px;
+}
+
+.browser-sort__direction {
+  width: 36px;
+  justify-content: center;
+}
+
+.browser-sort-arrow {
+  flex: none;
+  color: var(--color-on-surface);
+}
+
+// ---------------------------------------------------------------------------
+// List view (table)
+// ---------------------------------------------------------------------------
+.browser-table {
+  --browser-cols: minmax(0, 1fr) 200px 168px 128px 52px;
+  min-width: 0;
+
+  &--storage {
+    --browser-cols: minmax(0, 1fr) 168px 168px 52px;
+  }
+}
+
+@container browser (max-width: 940px) {
+  .browser-table:not(.browser-table--storage) {
+    --browser-cols: minmax(0, 1fr) 140px 112px 52px;
+
+    .browser-th--owner,
+    .browser-row__owner {
+      display: none;
+    }
+  }
+}
+
+@container browser (max-width: 640px) {
+  .browser-table:not(.browser-table--storage) {
+    --browser-cols: minmax(0, 1fr) 120px 52px;
+
+    .browser-th--size,
+    .browser-row__size {
+      display: none;
+    }
+  }
+
+  .browser-table--storage {
+    --browser-cols: minmax(0, 1fr) 112px 52px;
+
+    .browser-th--modified,
+    .browser-row__modified {
+      display: none;
+    }
+  }
+}
+
+.browser-table__head {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  background: var(--color-surface);
+}
+
+.browser-table__header-row,
+.browser-row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: var(--browser-cols);
+}
+
+.browser-table__header-row {
+  height: 48px;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.browser-th {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  padding: 0 12px;
+  color: var(--color-on-surface);
+  font: var(--type-title-small);
+
+  &--name {
+    padding-left: 12px;
+  }
+
+  &--more {
+    padding: 0;
+  }
+}
+
+.browser-th__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  @include truncate;
+}
+
+.browser-th__button {
+  @include reset-button;
+  display: inline-flex;
+  height: 32px;
+  align-items: center;
+  gap: 4px;
+  margin-left: -8px;
+  padding: 0 8px;
+  border-radius: var(--shape-full);
+  cursor: pointer;
+  font: var(--type-title-small);
+
+  &:hover {
+    background: hover-on(transparent);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: -2px;
+  }
+}
+
+.browser-table__mobile-sort {
+  display: none;
+}
+
+.browser-table__group {
+  display: flex;
+  height: 48px;
+  align-items: flex-end;
+  padding: 0 12px 8px;
+  border-bottom: 1px solid var(--color-divider);
+  color: var(--color-on-surface);
+  font: var(--type-title-small);
+}
+
+.browser-row {
+  position: relative;
+  min-height: 48px;
+  border-bottom: 1px solid var(--color-divider);
+  color: var(--color-on-surface);
+  cursor: default;
+  font: var(--type-body-medium);
+  outline: none;
+  user-select: none;
+  transition: background-color var(--motion-duration-short2) linear;
+
+  &:hover {
+    background: hover-on(transparent);
+  }
+
+  &:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--color-focus-ring);
+  }
+
+  &--selected {
+    border-bottom-color: transparent;
+    background: var(--color-selected);
+    color: var(--color-on-selected);
+
+    &:hover {
+      background: color-mix(in srgb, var(--color-on-selected) 6%, var(--color-selected));
+    }
+  }
+
+  &--drop,
+  &--drop:hover {
+    background: var(--color-selected);
+    box-shadow: inset 0 0 0 2px var(--color-primary);
+  }
+
+  &--dragging {
+    opacity: 0.5;
+  }
+
+  &--menu-open {
+    z-index: 4;
+  }
+
+  > [role="gridcell"] {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    padding: 0 12px;
+  }
+}
+
+.browser-row__name {
+  gap: 16px;
+}
+
+.browser-row__icon {
+  flex: none;
+}
+
+.browser-row__text {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.browser-row__title {
+  font-weight: 500;
+  @include truncate;
+}
+
+.browser-row__meta {
+  display: none;
+  color: var(--color-on-surface-variant);
+  font: var(--type-body-small);
+  @include truncate;
+
+  .browser-row--selected & {
+    color: inherit;
+  }
+}
+
+.browser-row__owner,
+.browser-row__modified,
+.browser-row__size {
+  color: var(--color-on-surface-variant);
+  white-space: nowrap;
+
+  .browser-row--selected & {
+    color: inherit;
+  }
+}
+
+.browser-row__size--strong {
+  color: var(--color-on-surface);
+  font-weight: 500;
+}
+
+.browser-row > .browser-row__more {
+  justify-content: center;
+  padding: 0;
+}
+
+.browser-owner {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+// Hover-revealed quick actions at the end of the name cell
+.browser-quick-actions {
+  display: none;
+  flex: none;
+  align-items: center;
+  gap: 0;
+  margin-right: -8px;
+
+  .browser-row:hover &,
+  .browser-row:focus-within &,
+  .browser-row--selected & {
+    display: inline-flex;
+  }
+
+  @media (hover: none) {
+    display: none !important;
+  }
+
+  @include mobile {
+    display: none !important;
+  }
+}
+
+.browser-more-button {
+  flex: none;
+}
+
+// Mobile: Drive's two-line rows, no column header
+@include mobile {
+  .browser-table,
+  .browser-table--storage,
+  .browser-table:not(.browser-table--storage) {
+    --browser-cols: minmax(0, 1fr) 48px;
+  }
+
+  .browser-table__head {
+    display: none;
+  }
+
+  .browser-table__mobile-sort {
+    display: flex;
+    height: 44px;
+    align-items: center;
+    padding: 0 4px;
+  }
+
+  .browser-row {
+    min-height: 64px;
+    border-bottom: 0;
+
+    > [role="gridcell"] {
+      padding: 0 8px 0 16px;
+    }
+
+    > .browser-row__more {
+      padding: 0;
+    }
+  }
+
+  .browser-row__owner,
+  .browser-row__modified,
+  .browser-row__size {
+    display: none !important;
+  }
+
+  .browser-row__meta {
+    display: block;
+  }
+
+  .browser-row__title {
+    font-weight: 400;
+  }
+
+  .browser-table__group {
+    border-bottom: 0;
+    padding-left: 16px;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Grid view
+// ---------------------------------------------------------------------------
+.browser-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+
+  &--folders {
+    gap: 12px 16px;
+  }
+
+  @include mobile {
+    gap: 12px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    &--folders {
+      gap: 8px;
+    }
+  }
+}
+
+// Folder chip
+.browser-folder {
+  position: relative;
+  display: flex;
+  height: 48px;
+  min-width: 0;
+  align-items: center;
+  gap: 16px;
+  padding: 0 4px 0 16px;
+  border-radius: var(--shape-md);
+  background: var(--color-surface-container-low);
+  color: var(--color-on-surface);
+  cursor: default;
+  font: var(--type-title-small);
+  outline: none;
+  user-select: none;
+  transition: background-color var(--motion-duration-short2) linear;
+
+  &:hover {
+    background: hover-on(var(--color-surface-container-low));
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+  }
+
+  &--selected,
+  &--selected:hover {
+    background: var(--color-selected);
+    color: var(--color-on-selected);
+  }
+
+  &--drop,
+  &--drop:hover {
+    background: var(--color-selected);
+    box-shadow: inset 0 0 0 2px var(--color-primary);
+  }
+
+  &--dragging {
+    opacity: 0.5;
+  }
+
+  &--suggested {
+    height: 64px;
+  }
+
+  &--menu-open {
+    z-index: 4;
+  }
+
+  @include mobile {
+    gap: 12px;
+    padding-left: 12px;
+  }
+}
+
+.browser-folder__icon {
+  flex: none;
+}
+
+.browser-folder__text {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.browser-folder__title {
+  @include truncate;
+}
+
+.browser-folder__meta {
+  color: var(--color-on-surface-variant);
+  font: var(--type-body-small);
+  @include truncate;
+
+  .browser-folder--selected & {
+    color: inherit;
+  }
+}
+
+// File card
+.browser-card {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  padding: 0 8px;
+  border-radius: var(--shape-md);
+  background: var(--color-surface-container-low);
+  color: var(--color-on-surface);
+  cursor: default;
+  outline: none;
+  user-select: none;
+  transition: background-color var(--motion-duration-short2) linear;
+
+  &:hover {
+    background: hover-on(var(--color-surface-container-low));
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+  }
+
+  &--selected,
+  &--selected:hover {
+    background: var(--color-selected);
+    color: var(--color-on-selected);
+  }
+
+  &--dragging {
+    opacity: 0.5;
+  }
+
+  &--menu-open {
+    z-index: 4;
+  }
+}
+
+.browser-card__header {
+  display: flex;
+  height: 48px;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  padding-left: 8px;
+  margin-right: -4px;
+
+  @include mobile {
+    height: 44px;
+    gap: 8px;
+    padding-left: 4px;
+  }
+}
+
+.browser-card__icon {
+  flex: none;
+}
+
+.browser-card__title {
+  min-width: 0;
+  flex: 1 1 auto;
+  font: var(--type-title-small);
+  @include truncate;
+}
+
+.browser-card__preview {
+  position: relative;
+  display: flex;
+  height: 168px;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: var(--shape-sm);
+  background: var(--color-surface);
+
+  @include mobile {
+    height: 120px;
+  }
+}
+
+.browser-card__thumb {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity var(--motion-duration-medium1) linear;
+
+  &--loaded {
+    opacity: 1;
+  }
+}
+
+.browser-card__type-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.browser-card__play {
+  position: absolute;
+  display: flex;
+  width: 48px;
+  height: 48px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+}
+
+.browser-card__footer {
+  display: flex;
+  height: 40px;
+  align-items: center;
+  padding: 0 8px;
+  color: var(--color-on-surface-variant);
+  font: var(--type-body-small);
+  @include truncate;
+
+  .browser-card--selected & {
+    color: inherit;
+  }
+
+  @include mobile {
+    height: 36px;
+    padding: 0 4px;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Empty / error / loading states
+// ---------------------------------------------------------------------------
+.browser-empty {
+  display: flex;
+  max-width: 440px;
+  flex-direction: column;
+  align-items: center;
+  margin: 40px auto 24px;
+  padding: 0 16px;
+  text-align: center;
+
+  @include mobile {
+    margin-top: 24px;
+  }
+}
+
+.browser-empty__art {
+  max-width: 100%;
+  height: auto;
+  margin-bottom: 16px;
+
+  .art-shadow {
+    fill: var(--color-surface-container);
+  }
+
+  .art-panel {
+    fill: var(--color-surface-container-low);
+    stroke: var(--color-outline-variant);
+    stroke-width: 2;
+  }
+
+  .art-folder {
+    fill: var(--color-primary-container);
+  }
+
+  .art-dash {
+    fill: none;
+    stroke: var(--color-primary);
+    stroke-dasharray: 8 6;
+    stroke-width: 2;
+  }
+
+  .art-accent {
+    fill: var(--color-primary);
+  }
+
+  .art-arrow {
+    fill: none;
+    stroke: var(--color-on-primary);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 4;
+  }
+
+  .art-line {
+    fill: none;
+    stroke: var(--color-outline-variant);
+    stroke-linecap: round;
+    stroke-width: 6;
+  }
+
+  .art-lens {
+    fill: var(--color-surface);
+    stroke: var(--color-primary);
+    stroke-width: 8;
+  }
+
+  .art-handle {
+    fill: none;
+    stroke: var(--color-primary);
+    stroke-linecap: round;
+    stroke-width: 8;
+  }
+}
+
+.browser-empty__title {
+  margin: 0 0 8px;
+  color: var(--color-on-surface);
+  font: var(--type-title-large);
+}
+
+.browser-empty__body {
+  margin: 0 0 16px;
+  color: var(--color-on-surface-variant);
+  font: var(--type-body-medium);
+}
+
+.browser-empty__error-icon {
+  display: flex;
+  width: 72px;
+  height: 72px;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+  border-radius: 50%;
+  background: var(--color-error-container);
+  color: var(--color-on-error-container);
+}
+
+.browser-skeleton {
+  padding: 0 12px;
+
+  @include mobile {
+    padding: 0 8px;
+  }
+}
+
+.browser-skeleton__head {
+  display: flex;
+  height: 48px;
+  align-items: center;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.browser-skeleton__row {
+  display: flex;
+  height: 48px;
+  align-items: center;
+  gap: 16px;
+  border-bottom: 1px solid var(--color-divider);
+
+  > :nth-child(2) {
+    flex: none;
+  }
+
+  > .browser-skeleton__col {
+    margin-left: auto;
+
+    & + .browser-skeleton__col {
+      margin-left: 48px;
+      margin-right: 64px;
+    }
+
+    @include mobile {
+      display: none;
+    }
+  }
+}
+
+.browser-skeleton__label {
+  margin: 16px 0;
+}
+
+// ---------------------------------------------------------------------------
+// Drag & drop
+// ---------------------------------------------------------------------------
+.browser-drag-ghost {
+  position: fixed;
+  z-index: var(--z-tooltip);
+  top: -1000px;
+  left: -1000px;
+  display: inline-flex;
+  height: 40px;
+  max-width: 280px;
+  align-items: center;
+  padding: 0 16px;
+  border-radius: var(--shape-sm);
+  background: var(--color-primary);
+  box-shadow: var(--shadow-elevation-3);
+  color: var(--color-on-primary);
+  font: var(--type-label-large);
+  pointer-events: none;
+
+  span {
+    @include truncate;
+  }
+}
+
+.browser-drop-overlay {
+  position: absolute;
+  z-index: 6;
+  inset: 0;
+  border: 2px solid var(--color-primary);
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
+  pointer-events: none;
+}
+
+.browser-drop-overlay__pill {
+  position: absolute;
+  bottom: 32px;
+  left: 50%;
+  display: inline-flex;
+  max-width: calc(100% - 32px);
+  align-items: center;
+  gap: 12px;
+  padding: 12px 24px;
+  border-radius: var(--shape-full);
+  background: var(--color-primary);
+  box-shadow: var(--shadow-elevation-3);
+  color: var(--color-on-primary);
+  font: var(--type-body-medium);
+  transform: translateX(-50%);
+  white-space: nowrap;
+
+  strong {
+    font-weight: 500;
+  }
+}
+
+// Tables inside sections (Home "Suggested files" list) span the full width.
+.browser-section__body > .browser-table {
+  margin: 0 -12px;
+
+  @include mobile {
+    margin: 0 -8px;
+  }
+}

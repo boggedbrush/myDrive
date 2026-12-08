@@ -1,63 +1,121 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAppDispatch, useAppSelector } from "../../hooks/store";
-import { useFolders, useMoveFolders } from "../../hooks/folders";
+import { useMoveFolders } from "../../hooks/folders";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { getFolderInfoAPI } from "../../api/foldersAPI";
 import { FolderInterface } from "../../types/folders";
-import CloseIcon from "../../icons/CloseIcon";
 import { resetMoveModal } from "../../reducers/selected";
-import debounce from "lodash/debounce";
-import Spinner from "../Spinner/Spinner";
-import HomeIconOutline from "../../icons/HomeIconOutline";
-import ArrowBackIcon from "../../icons/ArrowBackIcon";
+import debounce from "../../utils/debounce";
 import classNames from "classnames";
-import FolderIcon from "../../icons/FolderIcon";
-import { toast } from "react-toastify";
-import { moveFileAPI, moveMultiAPI } from "../../api/filesAPI";
-import { useFiles } from "../../hooks/files";
-import { moveFolderAPI } from "../../api/foldersAPI";
+import { useParams } from "react-router";
+import {
+  Button,
+  CircularProgress,
+  Dialog,
+  FileTypeIcon,
+  Icon,
+  IconButton,
+  TextField,
+} from "../ui";
+import { toSelectionItem, useItemMutations } from "../../hooks/itemMutations";
+import { SelectionItem } from "../../reducers/selected";
 
 const MoverPopup = () => {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [parent, setParent] = useState<FolderInterface | null>(null);
-  const [parentList, setParentList] = useState<FolderInterface[]>([]);
-  const [selectedFolder, setSelectedFolder] = useState<FolderInterface | null>(
-    null
+  // Folders from My Drive down to the one being browsed. Null until the
+  // starting location is known; once the user navigates it overrides the
+  // starting chain.
+  const [navigatedPath, setNavigatedPath] = useState<FolderInterface[] | null>(
+    null,
   );
-  const [animate, setAnimate] = useState(false);
+  const [selectedFolder, setSelectedFolder] = useState<FolderInterface | null>(
+    null,
+  );
   const multiSelectMode = useAppSelector(
-    (state) => state.selected.multiSelectMode
+    (state) => state.selected.moveModal.type === "multi-select",
   );
   const multiSelectMap = useAppSelector(
-    (state) => state.selected.multiSelectMap
+    (state) => state.selected.multiSelectMap,
   );
   const [isLoadingMove, setIsLoadingMove] = useState(false);
   const file = useAppSelector((state) => state.selected.moveModal.file);
   const folder = useAppSelector((state) => state.selected.moveModal.folder);
   const dispatch = useAppDispatch();
-  const { refetch: refetchFiles } = useFiles(false);
-  const { refetch: refetchFolders } = useFolders(false);
-  const lastSelected = useRef({
-    timestamp: 0,
-    folderID: "",
+  const mutations = useItemMutations();
+  const params = useParams();
+
+  // Ids excluded from the destination list (an item cannot go into itself).
+  const foldersToMove = useMemo(
+    () =>
+      multiSelectMode
+        ? Object.keys(multiSelectMap)
+        : [folder?._id || file?._id || ""],
+    [multiSelectMode, multiSelectMap, folder, file],
+  );
+
+  // The item's current parent (or the selection's, when they all share one).
+  // The dialog opens there, like Drive, with that location shown.
+  const parentIds = multiSelectMode
+    ? Array.from(
+        new Set(
+          Object.values(multiSelectMap).map((item) =>
+            item.folder
+              ? item.folder.parent
+              : item.file?.metadata.parent || "/",
+          ),
+        ),
+      )
+    : [file?.metadata.parent || folder?.parent || params.id || "/"];
+  // Only meaningful when every item comes from the same folder.
+  const currentParentId = parentIds.length === 1 ? parentIds[0] : null;
+  const startId =
+    currentParentId && currentParentId !== "/" ? currentParentId : null;
+
+  const { data: currentFolder, isError: currentFolderFailed } = useQuery({
+    queryKey: ["folder", { id: startId || undefined }],
+    queryFn: getFolderInfoAPI,
+    enabled: !!startId,
+  });
+  const ancestorIds = (
+    (currentFolder as FolderInterface | null | undefined)?.parentList || []
+  ).filter((id) => id && id !== "/");
+  const ancestorQueries = useQueries({
+    queries: ancestorIds.map((id) => ({
+      queryKey: ["folder", { id }] as [string, { id: string }],
+      queryFn: getFolderInfoAPI,
+      staleTime: 60_000,
+    })),
   });
 
-  const foldersToMove = useAppSelector((state) => {
-    if (state.selected.multiSelectMode) {
-      return Object.keys(state.selected.multiSelectMap);
-    } else {
-      return [state.selected.mainSection.id];
-    }
-  });
+  const startPath = useMemo<FolderInterface[] | null>(() => {
+    if (!startId) return [];
+    if (currentFolderFailed) return [];
+    const info = currentFolder as FolderInterface | null | undefined;
+    if (!info) return null;
+    if (ancestorQueries.some((query) => query.isPending)) return null;
+    const ancestors = ancestorQueries
+      .map((query) => query.data as FolderInterface | null | undefined)
+      .filter((item): item is FolderInterface => !!item);
+    // A missing ancestor would make the chain lie; start at the folder alone.
+    return ancestors.length === ancestorIds.length
+      ? [...ancestors, info]
+      : [info];
+  }, [startId, currentFolderFailed, currentFolder, ancestorQueries, ancestorIds.length]);
+
+  const path = navigatedPath ?? startPath;
+  const parent = path && path.length ? path[path.length - 1] : null;
 
   const { data: folderList, isLoading: isLoadingFolders } = useMoveFolders(
     parent?._id || "/",
     debouncedSearch,
-    foldersToMove
+    foldersToMove,
+    path !== null,
   );
 
   const debouncedSetSearchText = useMemo(
     () => debounce(setDebouncedSearch, 500),
-    []
+    [],
   );
 
   useEffect(() => {
@@ -67,234 +125,196 @@ const MoverPopup = () => {
     };
   }, [search, debouncedSetSearchText]);
 
+  const drillInto = (folder: FolderInterface) => {
+    setSearch("");
+    setDebouncedSearch("");
+    setNavigatedPath([...(path ?? []), folder]);
+    setSelectedFolder(null);
+  };
+
   const onFolderClick = (folder: FolderInterface) => {
-    const currentDate = Date.now();
-
-    if (
-      lastSelected.current.folderID === folder._id &&
-      currentDate - lastSelected.current.timestamp < 1500
-    ) {
-      setSearch("");
-      setDebouncedSearch("");
-      setParentList([...parentList, folder]);
-      setParent(folder);
-      setSelectedFolder(null);
-    } else {
-      setSelectedFolder(folder);
-    }
-
-    lastSelected.current.timestamp = Date.now();
-    lastSelected.current.folderID = folder._id;
+    setSelectedFolder((current) =>
+      current?._id === folder._id ? null : folder,
+    );
   };
 
   const onBackClick = () => {
-    if (!parent) return;
+    if (!path || path.length === 0) return;
     setSearch("");
     setDebouncedSearch("");
-    const newParentList = parentList.slice(0, parentList.length - 1);
-    if (newParentList.length === 0) {
-      setParent(null);
-      setParentList([]);
-    } else {
-      setParentList(newParentList);
-      setParent(newParentList[newParentList.length - 1]);
-    }
+    setNavigatedPath(path.slice(0, -1));
+    setSelectedFolder(null);
   };
-
-  const moveText = (() => {
-    if (selectedFolder?._id && selectedFolder?.name) {
-      return `Move to ${selectedFolder.name}`;
-    } else if (!parent) {
-      return "Move to home";
-    } else {
-      const lastParent = parentList[parentList.length - 1];
-      return `Move to ${lastParent.name}`;
-    }
-  })();
-
-  const headerText = (() => {
-    if (parent) {
-      return parent.name;
-    } else {
-      return "Home";
-    }
-  })();
-
-  useEffect(() => {
-    setAnimate(true);
-  }, []);
 
   const onHomeClick = () => {
     setSearch("");
     setDebouncedSearch("");
-    setParent(null);
-    setParentList([]);
+    setNavigatedPath([]);
     setSelectedFolder(null);
   };
 
   const onMoveClick = async () => {
     setIsLoadingMove(true);
-    const moveTo = selectedFolder?._id
-      ? selectedFolder?._id
-      : parent?._id || "/";
+    const moveTo = selectedFolder?._id || parent?._id || "/";
+    const moveToName = selectedFolder?.name || parent?.name || "My Drive";
+    const items = multiSelectMode
+      ? Object.values(multiSelectMap)
+      : [toSelectionItem(file, folder)].filter(
+          (item): item is SelectionItem => !!item,
+        );
     try {
-      if (multiSelectMode) {
-        const itemsToMove = Object.values(multiSelectMap);
-        await toast.promise(moveMultiAPI(itemsToMove, moveTo), {
-          pending: "Moving items...",
-          success: "Items Moved",
-          error: "Error Moving Items",
-        });
-        refetchFiles();
-        refetchFolders();
-        dispatch(resetMoveModal());
-      } else if (file) {
-        await toast.promise(moveFileAPI(file._id, moveTo), {
-          pending: "Moving File...",
-          success: "File Moved",
-          error: "Error Moving File",
-        });
-        refetchFiles();
-        dispatch(resetMoveModal());
-      } else if (folder) {
-        await toast.promise(moveFolderAPI(folder._id, moveTo), {
-          pending: "Moving Folder...",
-          success: "Folder Moved",
-          error: "Error Moving Folder",
-        });
-        refetchFolders();
-        dispatch(resetMoveModal());
-      }
-      console.log("move to", moveTo);
-    } catch (e) {
-      console.log("move error", e);
+      const moved = await mutations.move(items, moveTo, moveToName);
+      if (moved) dispatch(resetMoveModal());
     } finally {
       setIsLoadingMove(false);
     }
   };
 
-  const onTitleClick = () => {
-    setSelectedFolder(parentList[parentList.length - 1]);
-  };
-
   const closeModal = () => {
-    setAnimate(false);
-    setTimeout(() => dispatch(resetMoveModal()), 200);
+    dispatch(resetMoveModal());
   };
 
-  const wrapperClick = (e: React.MouseEvent<HTMLElement>) => {
-    const target = e.target as HTMLElement;
-    if (target.id !== "outer-wrapper") return;
-    closeModal();
-  };
+  const itemCount = multiSelectMode ? Object.keys(multiSelectMap).length : 1;
+  const single =
+    multiSelectMode && itemCount === 1
+      ? Object.values(multiSelectMap)[0]
+      : null;
+  const itemName =
+    file?.filename ||
+    folder?.name ||
+    single?.file?.filename ||
+    single?.folder?.name ||
+    "";
+  const title =
+    multiSelectMode && itemCount !== 1
+      ? `Move ${itemCount} items`
+      : `Move \u201c${itemName}\u201d`;
+
+  const destinationId = selectedFolder?._id || parent?._id || "/";
+  const destinationName = selectedFolder?.name || parent?.name || "My Drive";
+  const currentLocationName =
+    currentParentId === "/"
+      ? "My Drive"
+      : (currentFolder as FolderInterface | null | undefined)?.name;
+  const canMove =
+    path !== null && destinationId !== currentParentId && !isLoadingMove;
 
   return (
-    <div
-      className="w-screen dynamic-height bg-black bg-opacity-80 absolute top-0 left-0 right-0 bottom-0 z-50 flex justify-center items-center flex-col"
-      id="outer-wrapper"
-      onClick={wrapperClick}
+    <Dialog
+      open
+      size="md"
+      className="mover-dialog"
+      onClose={closeModal}
+      title={title}
+      actions={
+        <>
+          <span className="mover-dialog__destination">
+            {canMove && (
+              <>
+                <Icon name="move" size={18} />
+                <span>{destinationName}</span>
+              </>
+            )}
+          </span>
+          <Button variant="text" onClick={closeModal}>
+            Cancel
+          </Button>
+          <Button variant="filled" onClick={onMoveClick} disabled={!canMove}>
+            Move
+          </Button>
+        </>
+      }
     >
-      <div className="absolute top-[20px] flex justify-end w-full">
-        <div>
-          <CloseIcon
-            className="w-6 h-6 cursor-pointer text-white mr-4"
-            onClick={closeModal}
-          />
+      {currentLocationName && (
+        <div className="mover-dialog__current">
+          <span>Current location:</span>
+          <FileTypeIcon kind="folder" size={18} />
+          <strong>{currentLocationName}</strong>
         </div>
-      </div>
-      <div
-        className="bg-white w-full max-w-[500px] p-4 rounded-md animate-easy"
-        style={{ marginTop: !animate ? "calc(100vh + 480px" : 0 }}
-      >
-        <div
-          className={classNames("flex flex-row items-center", {
-            "justify-between": multiSelectMode,
-          })}
-        >
-          <ArrowBackIcon
-            className={classNames("w-7 h-7 cursor-pointer mr-2", {
-              "opacity-50": !parent,
-            })}
+      )}
+      {!multiSelectMode && (
+        <TextField
+          label="Search folders"
+          leadingIcon="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          autoComplete="off"
+          containerClassName="mover-dialog__search"
+        />
+      )}
+      <div className="mover-dialog__nav">
+        {parent ? (
+          <IconButton
+            icon="arrow-back"
+            label="Back"
+            size="sm"
             onClick={onBackClick}
           />
-          {!multiSelectMode && (
-            <input
-              className="w-full py-2 px-3 text-black border border-gray-primary rounded-md text-sm outline-none"
-              placeholder="Search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          )}
-          <HomeIconOutline
-            className="w-7 h-7 cursor-pointer ml-2"
+        ) : (
+          <Icon name="my-drive" size={20} className="mover-dialog__nav-icon" />
+        )}
+        <span className="mover-dialog__nav-title">
+          {parent ? parent.name : "My Drive"}
+        </span>
+        {parent && (
+          <IconButton
+            icon="home"
+            label="My Drive"
+            size="sm"
             onClick={onHomeClick}
           />
-        </div>
-        <div>
-          <p
-            className="text-lg mt-2 mb-2 max-w-[75%] text-ellipsis overflow-hidden select-none cursor-pointer"
-            onClick={onTitleClick}
-          >
-            {headerText}
-          </p>
-        </div>
-        <div className="flex flex-col overflow-y-scroll h-[230px]">
-          {!isLoadingFolders && (
-            <React.Fragment>
-              {folderList?.map((folder: FolderInterface) => (
-                <div
-                  className={classNames(
-                    "p-2 border-b border-[#ebe9f9] rounded-md flex flex-row items-center",
-                    {
-                      "bg-primary text-white hover:bg-primary-hover":
-                        selectedFolder?._id === folder._id,
-                      "hover:bg-white-hover":
-                        selectedFolder?._id !== folder._id,
-                    }
-                  )}
-                  key={folder._id}
-                  onClick={() => onFolderClick(folder)}
-                >
-                  <FolderIcon
-                    className={classNames("w-5 h-5 mr-2 select-none", {
-                      "text-white": selectedFolder?._id === folder._id,
-                      "text-primary": selectedFolder?._id !== folder._id,
-                    })}
-                  />
-                  <p className="max-w-[75%] text-ellipsis overflow-hidden select-none">
-                    {folder.name}
-                  </p>
-                </div>
-              ))}
-            </React.Fragment>
-          )}
-          {isLoadingFolders && (
-            <div className="flex justify-center items-center h-full">
-              <Spinner />
-            </div>
-          )}
-        </div>
-        <div className="mt-4 border border-gray-secondary rounded-md p-4">
-          <p className="text-sm overflow-hidden text-ellipsis whitespace-nowrap select-none">
-            {moveText}
-          </p>
-        </div>
-        <div className="flex justify-end mt-4">
-          <button
-            className={classNames(
-              "bg-primary hover:bg-primary-hover text-white px-4 py-2 rounded-md",
-              {
-                "opacity-50": isLoadingMove,
-              }
-            )}
-            onClick={onMoveClick}
-            disabled={isLoadingMove}
-          >
-            Confirm
-          </button>
-        </div>
+        )}
       </div>
-    </div>
+      <div className="mover-dialog__list" role="listbox" aria-label="Folders">
+        {path === null || isLoadingFolders ? (
+          <div className="mover-dialog__empty">
+            <CircularProgress size={32} />
+          </div>
+        ) : folderList && folderList.length > 0 ? (
+          folderList.map((item: FolderInterface) => (
+            <div
+              key={item._id}
+              role="option"
+              aria-selected={selectedFolder?._id === item._id}
+              tabIndex={0}
+              className={classNames("mover-dialog__item", {
+                "mover-dialog__item--selected":
+                  selectedFolder?._id === item._id,
+              })}
+              onClick={() => onFolderClick(item)}
+              onDoubleClick={() => drillInto(item)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onFolderClick(item);
+                } else if (e.key === "ArrowRight") {
+                  drillInto(item);
+                }
+              }}
+            >
+              <FileTypeIcon kind="folder" size={24} />
+              <span className="mover-dialog__item-name">{item.name}</span>
+              <IconButton
+                icon="chevron-right"
+                label={`Open ${item.name}`}
+                size="sm"
+                className="mover-dialog__item-open"
+                tooltip={false}
+                tabIndex={-1}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  drillInto(item);
+                }}
+              />
+            </div>
+          ))
+        ) : (
+          <div className="mover-dialog__empty">
+            {debouncedSearch ? "No matching folders" : "No folders"}
+          </div>
+        )}
+      </div>
+    </Dialog>
   );
 };
 

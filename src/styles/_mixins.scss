@@ -1,0 +1,100 @@
+// =============================================================================
+// Shared SCSS mixins.
+// Available in every partial imported after this file from styles.scss.
+// =============================================================================
+
+// M3 state layer: currentColor overlay on ::before for hover / focus / press.
+// The element must not use ::before for anything else.
+// @include state-layer;               // overlay follows text colour
+// @include state-layer(var(--color-primary));
+@mixin state-layer($color: currentColor) {
+  position: relative;
+  isolation: isolate;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: $color;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--motion-duration-short3) linear;
+  }
+
+  &:hover::before {
+    opacity: var(--state-hover);
+  }
+
+  &:focus-visible::before {
+    opacity: var(--state-focus);
+  }
+
+  &:active::before {
+    opacity: var(--state-pressed);
+  }
+
+  &:disabled::before,
+  &[aria-disabled="true"]::before {
+    opacity: 0;
+  }
+}
+
+// Visible keyboard focus ring.
+@mixin focus-ring($offset: 2px) {
+  &:focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: $offset;
+  }
+}
+
+// Typography role, e.g. @include type(body-medium);
+@mixin type($role) {
+  font: var(--type-#{$role});
+}
+
+@mixin truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// Below the desktopMode breakpoint (1100px), i.e. the mobile web layout.
+@mixin mobile {
+  @media (max-width: 1099.98px) {
+    @content;
+  }
+}
+
+@mixin desktop {
+  @media (min-width: 1100px) {
+    @content;
+  }
+}
+
+@mixin reset-button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+}
+
+// Thin themed scrollbar, as used by the content panel.
+@mixin thin-scrollbar {
+  scrollbar-color: var(--color-outline-variant) transparent;
+  scrollbar-width: thin;
+
+  &::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    border-radius: 8px;
+    background: var(--color-outline-variant);
+  }
+}
