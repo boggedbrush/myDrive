@@ -68,19 +68,28 @@ const authStreamVideo = async (
       decoded.iv
     );
 
-    let tokenFound = false;
+    const entry = user.tempTokens.find(
+      (token: { token: string }) => token.token === encryptedToken
+    );
 
-    for (let i = 0; i < user.tempTokens.length; i++) {
-      const currentEncryptedToken = user.tempTokens[i].token;
+    if (!entry) throw new Error("Access Token Not Found");
 
-      if (currentEncryptedToken === encryptedToken) {
-        tokenFound = true;
-        removeOldTokens(user._id, currentUUID, time);
-        break;
-      }
+    // Issued before a logout everywhere, password change or reset.
+    if (user.tokensValidAfter && !(time >= user.tokensValidAfter)) {
+      throw new Error("Access Token Not Found");
     }
 
-    if (!tokenFound) throw new Error("Access Token Not Found");
+    // Issued in a session that has ended since (it can be stored after the
+    // logout removed the session's video tokens, by a request that was
+    // authenticated just before).
+    if (
+      entry.sid &&
+      !user.tokens.some((token: { sid?: string }) => token.sid === entry.sid)
+    ) {
+      throw new Error("Access Token Not Found");
+    }
+
+    await removeOldTokens(user._id, currentUUID, time);
 
     req.user = user;
     req.accessTokenStreamVideo = encryptedToken;

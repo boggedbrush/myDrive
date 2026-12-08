@@ -2,6 +2,8 @@ services:
     app:
         container_name: mydrive
         image: kylehoell/mydrive:latest
+        # Start the server again if it ever exits on an unexpected error.
+        restart: unless-stopped
         volumes:
             # Use the following volumes section if you want to use bind mounts:
             # - /path/to/data:/data/

@@ -87,7 +87,11 @@ router.delete(
   folderController.deleteFolder
 );
 
-router.delete("/folder-service/remove-all", auth, folderController.deleteAll);
+router.delete(
+  "/folder-service/empty-trash",
+  auth,
+  folderController.emptyTrash
+);
 
 // POST
 

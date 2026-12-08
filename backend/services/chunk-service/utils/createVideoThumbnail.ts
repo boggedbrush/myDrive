@@ -5,13 +5,12 @@ import sharp from "sharp";
 import { FileInterface } from "../../../models/file-model";
 import { UserInterface } from "../../../models/user-model";
 import fs from "fs";
-import uuid from "uuid";
 import env from "../../../enviroment/env";
 import { ObjectId } from "mongodb";
 import File from "../../../models/file-model";
 import ffmpeg from "fluent-ffmpeg";
 import tempCreateVideoThumbnail from "./tempCreateVideoThumbnail";
-import { S3Actions } from "../actions/S3-actions";
+import { writeSettled } from "../actions/S3-actions";
 import { FilesystemActions } from "../actions/file-system-actions";
 import { createGenericParams } from "./storageHelper";
 import { getStorageActions } from "../actions/helper-actions";
@@ -39,13 +38,13 @@ const createVideoThumbnail = (
   filename: string,
   user: UserInterface
 ) => {
-  return new Promise<FileInterface>((resolve, reject) => {
+  return new Promise<FileInterface>((resolve) => {
     try {
       const password = user.getEncryptionKey();
 
       let CIPHER_KEY = crypto.createHash("sha256").update(password!).digest();
 
-      const thumbnailFilename = uuid.v4();
+      const thumbnailFilename = crypto.randomUUID();
 
       const readStreamParams = createGenericParams({
         filePath: file.metadata.filePath,
@@ -74,9 +73,32 @@ const createVideoThumbnail = (
         thumbnailIV
       );
 
-      const handleError = (e: Error) => {
+      let error = false;
+
+      // Any failure: stop the pipeline, remove whatever was stored for the
+      // thumbnail once storage is done with it, and answer with the file as
+      // it is (an ffmpeg failure may still get a thumbnail via the temp
+      // directory fallback).
+      const fail = async (e: unknown, tryTempDirectory: boolean) => {
+        if (error) return;
+        error = true;
         console.log("thumbnail stream error", e);
-        resolve(file);
+        (readStream as unknown as { destroy?: () => void }).destroy?.();
+        writeStream.destroy?.();
+        await writeSettled(writeStream, emitter);
+        await attemptToRemoveChunks(file, thumbnailFilename);
+        if (
+          tryTempDirectory &&
+          env.tempDirectory &&
+          env.tempVideoThumbnailLimit > file.length
+        ) {
+          resolve(await tempCreateVideoThumbnail(file, filename, user));
+        } else {
+          resolve(file);
+        }
+      };
+      const handleError = (e: Error) => {
+        fail(e, false);
       };
 
       readStream.on("error", handleError);
@@ -87,9 +109,9 @@ const createVideoThumbnail = (
 
       thumbnailCipher.on("error", handleError);
 
-      const decryptedReadStream = readStream.pipe(decipher);
+      emitter?.on("error", handleError);
 
-      let error = false;
+      const decryptedReadStream = readStream.pipe(decipher);
 
       const handleFinish = async () => {
         try {
@@ -105,10 +127,13 @@ const createVideoThumbnail = (
 
           await thumbnailModel.save();
           if (!file._id) {
-            return reject();
+            return resolve(file);
           }
           const updateFileResponse = await File.updateOne(
-            { _id: new ObjectId(file._id), "metadata.owner": user._id },
+            {
+              _id: new ObjectId(file._id),
+              "metadata.owner": user._id.toString(),
+            },
             {
               $set: {
                 "metadata.hasThumbnail": true,
@@ -118,17 +143,15 @@ const createVideoThumbnail = (
             }
           );
           if (updateFileResponse.modifiedCount === 0) {
-            return reject();
+            return resolve(file);
           }
 
-          const updatedFile = await File.findById({
+          const updatedFile = await File.findOne({
             _id: new ObjectId(file._id),
-            "metadata.owner": user._id,
+            "metadata.owner": user._id.toString(),
           });
 
-          if (!updatedFile) return reject();
-
-          resolve(updatedFile?.toObject());
+          resolve(updatedFile || file);
         } catch (e) {
           console.log("thumbnail error", e);
           resolve(file);
@@ -157,24 +180,8 @@ const createVideoThumbnail = (
             await handleFinish();
           }
         })
-        .on("error", async (err, sdf, stderr) => {
-          // console.log("thumbnail error attempting temp directory fix");
-
-          error = true;
-
-          await attemptToRemoveChunks(file, thumbnailFilename);
-
-          if (env.tempDirectory && env.tempVideoThumbnailLimit > file.length) {
-            const updatedFile = await tempCreateVideoThumbnail(
-              file,
-              filename,
-              user
-            );
-            resolve(updatedFile);
-          } else {
-            resolve(file);
-          }
-          // resolve(file);
+        .on("error", (err) => {
+          fail(err, true);
         })
         .pipe(thumbnailCipher)
         .pipe(writeStream, { end: true });

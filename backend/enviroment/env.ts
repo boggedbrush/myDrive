@@ -34,6 +34,14 @@ export default {
   httpsKeyPath: process.env.HTTPS_KEY_PATH,
   httpsCaPath: process.env.HTTPS_CA_PATH,
   httpsCrtPath: process.env.HTTPS_CRT_PATH,
+  trustProxy: process.env.TRUST_PROXY,
+  corsOrigins: process.env.CORS_ORIGINS,
+  rateLimitEnabled: process.env.RATE_LIMIT_ENABLED !== "false",
+  rateLimitLogin: process.env.RATE_LIMIT_LOGIN,
+  rateLimitAccount: process.env.RATE_LIMIT_ACCOUNT,
+  rateLimitEmail: process.env.RATE_LIMIT_EMAIL,
+  rateLimitRefresh: process.env.RATE_LIMIT_REFRESH,
+  rateLimitPublic: process.env.RATE_LIMIT_PUBLIC,
 };
 
 module.exports = {
@@ -72,4 +80,12 @@ module.exports = {
   httpsKeyPath: process.env.HTTPS_KEY_PATH,
   httpsCaPath: process.env.HTTPS_CA_PATH,
   httpsCrtPath: process.env.HTTPS_CRT_PATH,
+  trustProxy: process.env.TRUST_PROXY,
+  corsOrigins: process.env.CORS_ORIGINS,
+  rateLimitEnabled: process.env.RATE_LIMIT_ENABLED !== "false",
+  rateLimitLogin: process.env.RATE_LIMIT_LOGIN,
+  rateLimitAccount: process.env.RATE_LIMIT_ACCOUNT,
+  rateLimitEmail: process.env.RATE_LIMIT_EMAIL,
+  rateLimitRefresh: process.env.RATE_LIMIT_REFRESH,
+  rateLimitPublic: process.env.RATE_LIMIT_PUBLIC,
 };

@@ -11,6 +11,9 @@ export const moveFolderListValidationRules = [
     .optional()
     .isArray()
     .withMessage("FolderIDs must be an array of strings"),
+  query("folderIDs.*")
+    .isString()
+    .withMessage("FolderIDs must be an array of strings"),
   middlewareValidationFunction,
 ];
 
@@ -38,6 +41,12 @@ export const downloadZipValidationRules = [
   query("fileIDs")
     .optional()
     .isArray()
+    .withMessage("FileIDs must be an array of strings"),
+  query("folderIDs.*")
+    .isString()
+    .withMessage("FolderIDs must be an array of strings"),
+  query("fileIDs.*")
+    .isString()
     .withMessage("FileIDs must be an array of strings"),
   middlewareValidationFunction,
 ];

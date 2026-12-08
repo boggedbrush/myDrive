@@ -9,6 +9,7 @@ import { useLocation, useNavigate } from "react-router";
 import { setUser } from "../../reducers/user";
 import { useAppDispatch } from "../../hooks/store";
 import { AxiosError } from "axios";
+import { apiErrorMessage, errorStatus } from "../../utils/apiError";
 import isEmail from "validator/es/lib/isEmail";
 import { Button, CircularProgress, Icon, SnackbarContainer, TextField, showSnackbar } from "../ui";
 import { AuthCard, PasswordField } from "./AuthCard";
@@ -59,6 +60,8 @@ const LoginPage = () => {
         [400, 401].includes(e.response?.status || 0)
       ) {
         setError("Incorrect email or password");
+      } else if (errorStatus(e) === 429) {
+        setError(apiErrorMessage(e, ""));
       } else {
         setError("Couldn\u2019t sign in. Try again.");
       }
@@ -85,6 +88,8 @@ const LoginPage = () => {
         setError("An account with this email already exists");
       } else if (e instanceof AxiosError && e.response?.status === 400) {
         setError("Check the email address and password, then try again");
+      } else if (errorStatus(e) === 429) {
+        setError(apiErrorMessage(e, ""));
       } else {
         setError("Couldn\u2019t create the account. Try again.");
       }
@@ -105,15 +110,17 @@ const LoginPage = () => {
 
       setLoadingLogin(true);
 
+      // The server answers the same whether or not an account uses the
+      // address, so the message cannot say which.
       await sendPasswordResetAPI(email);
-      showSnackbar("Password reset email sent");
+      showSnackbar("If an account uses this email, a reset link is on its way");
 
       setLoadingLogin(false);
     } catch (e) {
       console.log("Create Account Error", e);
       setLoadingLogin(false);
-      if (e instanceof AxiosError && e.response?.status === 404) {
-        setError("No account uses this email address");
+      if (errorStatus(e) === 429) {
+        setError(apiErrorMessage(e, ""));
       } else if (e instanceof AxiosError && e.response?.status === 403) {
         setError("Password reset by email is not set up on this server");
       } else {

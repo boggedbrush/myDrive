@@ -3,10 +3,9 @@ import Thumbnail from "../../../models/thumbnail-model";
 import sharp from "sharp";
 import { FileInterface } from "../../../models/file-model";
 import { UserInterface } from "../../../models/user-model";
-import uuid from "uuid";
 import env from "../../../enviroment/env";
 import { createGenericParams } from "./storageHelper";
-import { S3Actions } from "../actions/S3-actions";
+import { writeSettled } from "../actions/S3-actions";
 import { FilesystemActions } from "../actions/file-system-actions";
 import { EventEmitter } from "stream";
 import FileDB from "../../../db/mongoDB/fileDB";
@@ -29,7 +28,7 @@ const processData = (
 
     let CIPHER_KEY = crypto.createHash("sha256").update(password!).digest();
 
-    const thumbnailFilename = uuid.v4();
+    const thumbnailFilename = crypto.randomUUID();
 
     const thumbnailIV = crypto.randomBytes(16);
 
@@ -54,31 +53,66 @@ const processData = (
 
     const imageResize = sharp().resize(300);
 
+    let failed = false;
+    let thumbnailBytes = 0;
+    imageResize.on("data", (chunk: Buffer) => {
+      thumbnailBytes += chunk.length;
+    });
+
     const handleFinish = async () => {
-      const thumbnailModel = new Thumbnail({
-        name: filename,
-        owner: user._id,
-        IV: thumbnailIV,
-        path: getFSStoragePath() + thumbnailFilename,
-        s3ID: thumbnailFilename,
-      });
-
-      await thumbnailModel.save();
-
-      const updatedFile = await fileDB.setThumbnail(
-        file._id!.toString(),
-        thumbnailModel._id.toString()
-      );
-
-      if (!updatedFile) {
-        throw new Error("Thumbnail Not Set");
+      if (failed) return;
+      if (thumbnailBytes === 0) {
+        handleError(new Error("The image could not be read"));
+        return;
       }
+      try {
+        const thumbnailModel = new Thumbnail({
+          name: filename,
+          owner: user._id,
+          IV: thumbnailIV,
+          path: getFSStoragePath() + thumbnailFilename,
+          s3ID: thumbnailFilename,
+        });
 
-      eventEmitter.emit("finish", updatedFile);
+        await thumbnailModel.save();
+
+        const updatedFile = await fileDB.setThumbnail(
+          file._id!.toString(),
+          thumbnailModel._id.toString()
+        );
+
+        if (!updatedFile) {
+          await Thumbnail.deleteOne({ _id: thumbnailModel._id });
+          throw new Error("Thumbnail Not Set");
+        }
+
+        eventEmitter.emit("finish", updatedFile);
+      } catch (e) {
+        handleError(e as Error);
+      }
     };
 
+    // A file that is not a readable image gets no thumbnail: stop the
+    // pipeline and remove whatever was written for it.
     const handleError = (e: Error) => {
-      eventEmitter.emit("error", e);
+      if (failed) return;
+      failed = true;
+      readStream.unpipe?.();
+      (readStream as unknown as { destroy?: () => void }).destroy?.();
+      writeStream.destroy?.();
+      // Remove the thumbnail blob once storage is done with it (an S3
+      // upload that is already complete would otherwise leave its object).
+      writeSettled(writeStream, emitter)
+        .then(() =>
+          storageActions.removeChunks(
+            createGenericParams({
+              filePath: getFSStoragePath() + thumbnailFilename,
+              Key: thumbnailFilename,
+            })
+          )
+        )
+        .catch(() => {})
+        .finally(() => eventEmitter.emit("error", e));
     };
 
     readStream.on("error", handleError);
@@ -95,6 +129,8 @@ const processData = (
       thumbnailIV
     );
 
+    thumbnailCipher.on("error", handleError);
+
     readStream
       .pipe(decipher)
       .pipe(imageResize)
@@ -103,11 +139,13 @@ const processData = (
 
     if (emitter) {
       emitter.on("finish", handleFinish);
+      emitter.on("error", handleError);
     } else {
       writeStream.on("finish", handleFinish);
     }
   } catch (e) {
-    eventEmitter.emit("error", e);
+    // Reported once the caller has attached its listeners.
+    process.nextTick(() => eventEmitter.emit("error", e));
   }
 
   return eventEmitter;

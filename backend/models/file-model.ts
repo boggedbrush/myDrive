@@ -61,7 +61,14 @@ const fileSchema = new mongoose.Schema({
       s3ID: String,
       personalFile: Boolean,
       trashed: Boolean,
+      // Same meaning as trashedAt / trashedWith on folders.
+      trashedAt: Date,
+      trashedWith: String,
       processingFile: Boolean,
+      // Set while the file is being deleted for good (a claim id, see
+      // StorageService in chunk-service.ts): it can no longer be restored,
+      // and its row goes once its blobs are gone.
+      deleting: String,
     },
     required: true,
   },
@@ -82,7 +89,10 @@ export interface FileMetadateInterface {
   s3ID?: string;
   personalFile?: boolean;
   trashed?: boolean | null;
+  trashedAt?: Date;
+  trashedWith?: string;
   processingFile?: boolean;
+  deleting?: string;
 }
 
 export interface FileInterface
@@ -105,6 +115,19 @@ fileSchema.index(
 );
 fileSchema.index({ "metadata.trashed": 1 }, { background: true });
 fileSchema.index({ "metadata.hasThumbnail": 1 }, { background: true });
+
+// Responses never carry where or how a file is stored.
+fileSchema.set("toJSON", {
+  transform: (_doc: unknown, ret: { metadata?: Record<string, unknown> }) => {
+    if (ret.metadata) {
+      delete ret.metadata.filePath;
+      delete ret.metadata.s3ID;
+      delete ret.metadata.IV;
+      delete ret.metadata.deleting;
+    }
+    return ret;
+  },
+});
 
 const File = mongoose.model<FileInterface>("fs.files", fileSchema);
 

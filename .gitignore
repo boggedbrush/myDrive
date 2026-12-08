@@ -18,7 +18,6 @@ changeEncrytionPassword/
 certificate.ca-bundle
 certificate.crt
 certificate.key
-package-lock.json
 ._*
 .DS_Store
 dist/
@@ -28,3 +27,4 @@ dist-frontend/
 dist-backend/
 stats.html
 .local-data/
+coverage/

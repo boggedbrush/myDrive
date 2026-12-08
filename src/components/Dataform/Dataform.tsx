@@ -25,7 +25,8 @@ import { useUtils } from "../../hooks/utils";
 import { useFolder, useFolders } from "../../hooks/folders";
 import { removeNavigationMap } from "../../reducers/selected";
 import { FolderInterface } from "../../types/folders";
-import { CircularProgress, Icon } from "../ui";
+import { Button, CircularProgress, Icon } from "../ui";
+import { useItemMutations } from "../../hooks/itemMutations";
 import {
   BrowserItem,
   BrowserProvider,
@@ -209,6 +210,17 @@ const BrowserFrame = ({ scrollDivRef }: { scrollDivRef: ScrollRef }) => {
     }
   }
 
+  const { emptyTrash } = useItemMutations();
+  const [emptyingTrash, setEmptyingTrash] = useState(false);
+  const trashIsEmpty = pathname === "/trash" && emptyKind === "trash";
+  const onEmptyTrash = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEmptyingTrash(true);
+    const emptied = await emptyTrash();
+    setEmptyingTrash(false);
+    if (emptied && pathname !== "/trash") navigate("/trash");
+  };
+
   const retry = () => {
     filesQuery.refetch();
     foldersQuery.refetch();
@@ -240,10 +252,19 @@ const BrowserFrame = ({ scrollDivRef }: { scrollDivRef: ScrollRef }) => {
           {isTrash && (
             <div className="browser-banner" role="note">
               <Icon name="info" size={20} className="browser-banner__icon" />
-              <span>
+              <span className="browser-banner__text">
                 Items in trash may be deleted automatically, depending on the
                 server&rsquo;s settings.
               </span>
+              <Button
+                variant="text"
+                size="sm"
+                className="browser-banner__action"
+                onClick={onEmptyTrash}
+                disabled={emptyingTrash || trashIsEmpty}
+              >
+                Empty trash
+              </Button>
             </div>
           )}
 

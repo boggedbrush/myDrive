@@ -1,4 +1,6 @@
 import getEnvVariables from "../enviroment/get-env-variables";
+import installProcessHandlers from "./process-handlers";
+installProcessHandlers();
 getEnvVariables();
 import getKey from "../key/get-key";
 import servers from "./server";

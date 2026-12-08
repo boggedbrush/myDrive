@@ -1,7 +1,6 @@
-import SMTPTransport from "nodemailer/lib/smtp-transport";
 import env from "../enviroment/env";
 import { UserInterface } from "../models/user-model";
-import nodemailer from "nodemailer";
+import type { Transporter, SMTPSentMessageInfo } from "nodemailer";
 import createEmailTransporter from "./createEmailTransporter";
 
 type MailOptionsType = {
@@ -12,7 +11,7 @@ type MailOptionsType = {
 };
 
 const sendEmail = (
-  transporter: nodemailer.Transporter<SMTPTransport.SentMessageInfo>,
+  transporter: Transporter<SMTPSentMessageInfo>,
   mailOptions: MailOptionsType
 ) => {
   return new Promise((resolve, reject) => {

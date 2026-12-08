@@ -2,12 +2,15 @@ import env from "../enviroment/env";
 import UserService from "../services/user-service/user-service";
 import { NextFunction, Request, Response } from "express";
 import { UserInterface } from "../models/user-model";
+import { newSessionID } from "../utils/sessionID";
 import {
   createLoginCookie,
   createLogoutCookie,
 } from "../cookies/create-cookies";
 import NotFoundError from "../utils/NotFoundError";
 import InternalServerError from "../utils/InternalServerError";
+import { rotateRefreshEntry } from "../middleware/utils/session";
+import { withUserLock } from "../utils/userLock";
 
 const UserProvider = new UserService();
 
@@ -23,11 +26,13 @@ type userAccessType = {
 interface RequestTypeRefresh extends Request {
   user?: UserInterface;
   encryptedToken?: string;
+  refreshSession?: { sid?: string; encryptedToken: string };
 }
 
 interface RequestType extends Request {
   user?: userAccessType;
   encryptedToken?: string;
+  authSession?: string;
 }
 
 class UserController {
@@ -73,13 +78,31 @@ class UserController {
       if (!user) throw new NotFoundError("User Not Found");
 
       const currentUUID = req.headers.uuid as string;
+      const presented = req.refreshSession!;
 
-      const { accessToken, refreshToken } = await user.generateAuthToken(
-        currentUUID
+      // The new pair continues the session of the presented token (a token
+      // from before sessions had ids starts one). The presented entry is
+      // used up first, then the new one is stored, so the new entry is the
+      // session's only unused one; refreshes of one user run one at a time
+      // in this process, so the browser keeps the cookie of the last stored
+      // entry.
+      const sid = presented.sid || newSessionID();
+      const { accessToken, refreshToken } = await withUserLock(
+        `refresh:${user._id}`,
+        async () => {
+          const rotated = await rotateRefreshEntry(
+            user._id,
+            presented.encryptedToken,
+            sid
+          );
+          if (!rotated) return { accessToken: "", refreshToken: "" };
+          return user.generateAuthToken(currentUUID, sid);
+        }
       );
 
       if (!accessToken || !refreshToken) {
-        throw new InternalServerError("User/Access/Refresh Token Missing");
+        res.status(401).send("Error Refreshing Token");
+        return;
       }
 
       createLoginCookie(res, accessToken, refreshToken);
@@ -99,7 +122,7 @@ class UserController {
       const userID = req.user._id;
       const refreshToken = req.cookies["refresh-token"];
 
-      await UserProvider.logout(userID, refreshToken);
+      await UserProvider.logout(userID, refreshToken, req.authSession);
 
       createLogoutCookie(res);
 

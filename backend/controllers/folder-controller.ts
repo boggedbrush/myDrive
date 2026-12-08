@@ -93,7 +93,7 @@ class FolderController {
     }
   };
 
-  deleteAll = async (req: RequestType, res: Response, next: NextFunction) => {
+  emptyTrash = async (req: RequestType, res: Response, next: NextFunction) => {
     if (!req.user) {
       return;
     }
@@ -101,9 +101,9 @@ class FolderController {
     try {
       const userID = req.user._id;
 
-      await chunkService.deleteAll(userID);
+      const result = await chunkService.emptyTrash(userID);
 
-      res.send();
+      res.send(result);
     } catch (e) {
       next(e);
     }
@@ -116,7 +116,7 @@ class FolderController {
 
     try {
       const userID = req.user._id;
-      const folderID = req.params.id;
+      const folderID = req.params.id as string;
 
       const folder = await folderService.getFolderInfo(userID, folderID);
 
@@ -207,9 +207,9 @@ class FolderController {
       const userID = req.user._id;
       const folderID = req.body.id;
 
-      await folderService.restoreFolder(userID, folderID);
+      const { folder } = await folderService.restoreFolder(userID, folderID);
 
-      res.send();
+      res.send(folder);
     } catch (e) {
       next(e);
     }

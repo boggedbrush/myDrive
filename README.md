@@ -82,7 +82,7 @@
 
 1. Make folder for docker-compose.yml and env file.
 2. Copy [`docker-compose.yml`](./docker-compose.yml) and [`.env.example`](./.env.example) to your directory.
-3. Rename `.env.example` to `.env` and fill in / change the values.
+3. Rename `.env.example` to `.env` and fill in / change the values. The container reads its configuration only from the environment (`env_file` / `environment` in the compose file, `--env-file` / `-e` with `docker run`); an env file under `backend/config/` is not copied into locally built images. Behind a reverse proxy, see the upgrade note on `TRUST_PROXY` below.
 4. Run the following command:
 
 ```sh
@@ -141,7 +141,7 @@ docker run -d \
 
 > [!IMPORTANT]
 > Requirements
-> - Node.js 20.19 or newer
+> - Node.js 22.12 or newer
 > - MongoDB (Unless using a service like Atlas)
 > - FFMPEG (Optional, used for video thumbnails)
 > - build-essential package (If using linux)
@@ -173,6 +173,19 @@ npm run build
 npm run start
 ```
 
+#### Reverse proxy, CORS and rate limits
+
+These settings are read at startup from the same env file (all optional):
+
+- `TRUST_PROXY`: set it when myDrive runs behind a reverse proxy (usually `TRUST_PROXY=1`, the number of proxies in front of it). Clients' addresses are then read from `X-Forwarded-For`. Leave it empty when clients connect directly; otherwise anyone could pick their own address by sending that header.
+
+> [!IMPORTANT]
+> **Upgrade note for installations behind a reverse proxy** (nginx, Traefik, Caddy, a load balancer): this version limits failed logins and other sensitive requests per client address. Set `TRUST_PROXY` (usually `TRUST_PROXY=1`). Without it, every client appears to have the proxy's address and all of them share one budget, so ten failed logins by anyone block every login for 15 minutes. The server logs a warning the first time a proxied request (one with `X-Forwarded-For`) arrives while `TRUST_PROXY` is not set. Do not use `TRUST_PROXY=true`: it believes `X-Forwarded-For` from anyone, so clients can choose the address they are counted by (the server warns about this at startup).
+- `CORS_ORIGINS`: the web app is served by myDrive itself (and through the Vite proxy by `npm run dev`), so cross-origin API requests are refused by default. List other origins, comma-separated, only if you host the frontend elsewhere.
+- `RATE_LIMIT_*`: per-client limits on sign-in failures (10 per 15 minutes), account creation (10 per hour), password reset and email verification (20 per hour), session refresh (300 per 15 minutes) and public link requests (300 per 15 minutes). Each `RATE_LIMIT_<NAME>` overrides one number; `RATE_LIMIT_ENABLED=false` turns them off. Counters are kept in memory, per server process.
+
+See [`.env.example`](./.env.example) for details.
+
 #### Development
 
 `npm run dev` starts everything needed to work on myDrive locally: a development MongoDB (stored in `.local-data`, no separate install needed), the backend on port 3000 with the TypeScript compiler in watch mode, and the Vite dev server on port 5173 with hot reload. Copy `backend/config/.env.development.example` to `backend/config/.env.development` first, then open http://localhost:5173.
@@ -182,6 +195,17 @@ npm run dev
 ```
 
 Other useful scripts: `npm run typecheck`, `npm run lint`, `npm test` and `npm run generate:icons` (regenerates the icon set in `src/components/ui/Icon/paths.ts`).
+
+#### Testing
+
+```sh
+npm test               # compiles the backend (and the frontend if dist-frontend is missing), then runs the suite
+npm run test:coverage  # the same with a coverage report in coverage/
+npm run typecheck:backend
+npm run lint:backend   # ESLint for backend/, tests/ and serverUtils/
+```
+
+The tests run the real backend app over HTTP against an in-memory MongoDB, a temporary storage directory and, for the S3 path, an in-process S3-compatible server. They need no env file: each test file generates its own throwaway secrets, and rate limits are off except in `tests/integration/rate-limit.test.js` and `tests/integration/cors-and-proxy.test.js`. Tests marked `test.failing` document known bugs and start failing (as a reminder to drop the marker) once the bug is fixed. `tests/fixtures/stored-data-v4` holds data written by myDrive 4.0.2; the tests that load it prove that existing installations' data still opens, and the fixtures must never be regenerated to make a failing test pass.
 
 <span id="common-installation-issues"></span>
 

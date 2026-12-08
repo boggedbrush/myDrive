@@ -22,15 +22,16 @@ class FilesystemActions implements IStorageActions {
     });
     return fsReadableStream;
   }
+  /** Deletes the blob. A blob that is already gone counts as deleted. */
   removeChunks(params: GenericParams) {
     return new Promise<void>((resolve, reject) => {
       if (!params.filePath) {
-        reject("File path not configured");
+        reject(new Error("File path not configured"));
         return;
       }
       fs.unlink(params.filePath, (err) => {
-        if (err) {
-          reject("Error removing file");
+        if (err && err.code !== "ENOENT") {
+          reject(err);
           return;
         }
 
@@ -38,16 +39,31 @@ class FilesystemActions implements IStorageActions {
       });
     });
   }
+  /** Whether the blob exists. */
+  exists(params: GenericParams) {
+    return new Promise<boolean>((resolve) => {
+      if (!params.filePath) return resolve(false);
+      fs.stat(params.filePath, (err, stats) => resolve(!err && stats.isFile()));
+    });
+  }
+  /** The 16 stored bytes at `start` (the CBC IV for the next block). */
   getPrevIV(params: GenericParams, start: number) {
-    return new Promise<Buffer | string>((resolve, reject) => {
-      if (!params.filePath) throw new Error("File path not configured");
+    return new Promise<Buffer>((resolve, reject) => {
+      if (!params.filePath) {
+        reject(new Error("File path not configured"));
+        return;
+      }
+      const chunks: Buffer[] = [];
       const stream = fs.createReadStream(params.filePath, {
         start,
         end: start + 15,
       });
-
-      stream.on("data", (data) => {
-        resolve(data);
+      stream.on("data", (data) => chunks.push(data as Buffer));
+      stream.on("error", reject);
+      stream.on("end", () => {
+        const iv = Buffer.concat(chunks);
+        if (iv.length !== 16) reject(new Error("Stored file is too short"));
+        else resolve(iv);
       });
     });
   }

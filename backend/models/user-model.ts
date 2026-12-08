@@ -5,6 +5,8 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import env from "../enviroment/env";
 import NotAuthorizedError from "../utils/NotAuthorizedError";
+import { newSessionID } from "../utils/sessionID";
+import { wrapDataKey } from "../utils/userKeyWrap";
 
 const userSchema = new mongoose.Schema(
   {
@@ -50,6 +52,11 @@ const userSchema = new mongoose.Schema(
           type: Number,
           required: true,
         },
+        // Session id (see middleware/utils/session.ts). Absent on entries
+        // written by myDrive 4.0.x.
+        sid: String,
+        // When this refresh token was exchanged for a new one.
+        rotatedAt: Number,
       },
     ],
     tempTokens: [
@@ -66,6 +73,7 @@ const userSchema = new mongoose.Schema(
           type: Number,
           required: true,
         },
+        sid: String,
       },
     ],
     privateKey: {
@@ -84,6 +92,9 @@ const userSchema = new mongoose.Schema(
       type: String,
     },
     passwordLastModified: Number,
+    // Access tokens without a session id issued before this time (ms) are
+    // refused. Set by logout-all, password change and password reset.
+    tokensValidAfter: Number,
   },
   {
     timestamps: true,
@@ -103,6 +114,7 @@ export interface UserInterface extends Document {
   emailToken?: string;
   passwordResetToken?: string;
   passwordLastModified?: number;
+  tokensValidAfter?: number;
 
   getEncryptionKey: () => Buffer | undefined;
   generateTempAuthToken: () => Promise<any>;
@@ -110,9 +122,14 @@ export interface UserInterface extends Document {
   decryptToken: (encryptedToken: any, key: any, publicKey: any) => any;
   findByCreds: (email: string, password: string) => Promise<UserInterface>;
   generateAuthToken: (
-    uuid: string | undefined
-  ) => Promise<{ accessToken: string; refreshToken: string }>;
-  generateAuthTokenStreamVideo: (uuid: string | undefined) => Promise<string>;
+    uuid: string | undefined,
+    sid?: string
+  ) => Promise<{ accessToken: string; refreshToken: string; sid: string }>;
+  generateAuthTokenStreamVideo: (
+    uuid: string | undefined,
+    sid?: string,
+    notAfter?: number
+  ) => Promise<string>;
   generateEncryptionKeys: () => Promise<void>;
   changeEncryptionKey: (randomKey: Buffer) => Promise<void>;
   generateEmailVerifyToken: () => Promise<string>;
@@ -122,29 +139,35 @@ export interface UserInterface extends Document {
 const maxAgeAccess = 60 * 1000 * 20 + 1000 * 60;
 const maxAgeRefresh = 60 * 1000 * 60 * 24 * 30 + 1000 * 60;
 
+// A numeric string with no unit is read as milliseconds by jsonwebtoken (a
+// number would be seconds): the tokens' lifetimes are the maxAge* values
+// above in ms. The cast only satisfies the typings, which expect a unit.
+type ExpiresIn = NonNullable<jwt.SignOptions["expiresIn"]>;
+
 const maxAgeAccessStreamVideo = 60 * 1000 * 60 * 24;
 
-userSchema.pre("save", async function (this: any, next: any) {
+userSchema.pre("save", async function (this: any) {
   const user = this;
 
   if (user.isModified("password")) {
     user.password = await bcrypt.hash(user.password, 8);
   }
-
-  next();
 });
+
+// Compared against when the email is unknown, so that an unknown email
+// takes as long as a wrong password and gets the same answer.
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString("hex"), 8);
 
 userSchema.statics.findByCreds = async (email: string, password: string) => {
   const user = await User.findOne({ email });
 
-  if (!user) {
-    throw new NotAuthorizedError("User not found");
-  }
+  const isMatch = await bcrypt.compare(
+    password,
+    user ? user.password : DUMMY_PASSWORD_HASH
+  );
 
-  const isMatch = await bcrypt.compare(password, user.password);
-
-  if (!isMatch) {
-    throw new NotAuthorizedError("Incorrect password");
+  if (!user || !isMatch) {
+    throw new NotAuthorizedError("Incorrect email or password");
   }
 
   return user;
@@ -160,6 +183,9 @@ userSchema.methods.toJSON = function () {
   delete userObject.tempTokens;
   delete userObject.privateKey;
   delete userObject.publicKey;
+  delete userObject.emailToken;
+  delete userObject.passwordResetToken;
+  delete userObject.tokensValidAfter;
 
   if (env.emailVerification !== "true") {
     delete userObject.emailVerified;
@@ -170,8 +196,16 @@ userSchema.methods.toJSON = function () {
   return userObject;
 };
 
+/**
+ * Issues a video token (24 h) for session `sid`. Without a session (the
+ * access token predates sessions), logging out cannot find the video token
+ * to revoke it, so it expires with that access token instead: pass the
+ * access token's expiry (ms) as `notAfter`.
+ */
 userSchema.methods.generateAuthTokenStreamVideo = async function (
-  uuid: string | undefined
+  uuid: string | undefined,
+  sid?: string,
+  notAfter?: number
 ) {
   const iv = crypto.randomBytes(16);
 
@@ -180,10 +214,18 @@ userSchema.methods.generateAuthTokenStreamVideo = async function (
   const date = new Date();
   const time = date.getTime();
 
+  const lifetime = Math.max(
+    1000,
+    Math.min(
+      maxAgeAccessStreamVideo,
+      notAfter === undefined ? maxAgeAccessStreamVideo : notAfter - time
+    )
+  );
+
   let accessTokenStreamVideo = jwt.sign(
     { _id: user._id.toString(), iv, time },
     env.passwordAccess!,
-    { expiresIn: maxAgeAccessStreamVideo.toString() }
+    { expiresIn: lifetime.toString() as ExpiresIn }
   );
 
   const encryptionKey = user.getEncryptionKey();
@@ -198,14 +240,23 @@ userSchema.methods.generateAuthTokenStreamVideo = async function (
 
   await User.updateOne(
     { _id: user._id },
-    { $push: { tempTokens: { token: encryptedToken, uuid, time } } }
+    {
+      $push: {
+        tempTokens: { token: encryptedToken, uuid, time, ...(sid ? { sid } : {}) },
+      },
+    }
   );
 
   return accessTokenStreamVideo;
 };
 
+/**
+ * Issues an access and a refresh token for session `sid` (a new session
+ * when not given) and stores the encrypted refresh token.
+ */
 userSchema.methods.generateAuthToken = async function (
-  uuid: string | undefined
+  uuid: string | undefined,
+  sid: string = newSessionID()
 ) {
   const iv = crypto.randomBytes(16);
 
@@ -220,13 +271,13 @@ userSchema.methods.generateAuthToken = async function (
     email: user.email,
   };
 
-  let accessToken = jwt.sign({ user: userObj, iv }, env.passwordAccess!, {
-    expiresIn: maxAgeAccess.toString(),
+  let accessToken = jwt.sign({ user: userObj, iv, sid }, env.passwordAccess!, {
+    expiresIn: maxAgeAccess.toString() as ExpiresIn,
   });
   let refreshToken = jwt.sign(
-    { _id: user._id.toString(), iv, time },
+    { _id: user._id.toString(), iv, time, sid },
     env.passwordRefresh!,
-    { expiresIn: maxAgeRefresh.toString() }
+    { expiresIn: maxAgeRefresh.toString() as ExpiresIn }
   );
 
   const encryptionKey = user.getEncryptionKey();
@@ -237,10 +288,10 @@ userSchema.methods.generateAuthToken = async function (
 
   await User.updateOne(
     { _id: user._id },
-    { $push: { tokens: { token: encryptedToken, uuid, time } } }
+    { $push: { tokens: { token: encryptedToken, uuid, time, sid } } }
   );
 
-  return { accessToken, refreshToken };
+  return { accessToken, refreshToken, sid };
 };
 
 userSchema.methods.encryptToken = function (
@@ -275,36 +326,16 @@ userSchema.methods.decryptToken = function (
 
 userSchema.methods.generateEncryptionKeys = async function () {
   const user = this;
-  const userPassword = user.password;
-  const masterPassword = env.key!;
 
   const randomKey = crypto.randomBytes(32);
 
-  const iv = crypto.randomBytes(16);
-  const USER_CIPHER_KEY = crypto
-    .createHash("sha256")
-    .update(userPassword)
-    .digest();
-  const cipher = crypto.createCipheriv("aes-256-cbc", USER_CIPHER_KEY, iv);
-  let encryptedText = cipher.update(randomKey);
-  encryptedText = Buffer.concat([encryptedText, cipher.final()]);
-
-  const MASTER_CIPHER_KEY = crypto
-    .createHash("sha256")
-    .update(masterPassword)
-    .digest();
-  const masterCipher = crypto.createCipheriv(
-    "aes-256-cbc",
-    MASTER_CIPHER_KEY,
-    iv
+  const { privateKey, publicKey } = wrapDataKey(
+    user.password,
+    randomKey,
+    env.key!
   );
-  const masterEncryptedText = masterCipher.update(encryptedText);
-
-  user.privateKey = Buffer.concat([
-    masterEncryptedText,
-    masterCipher.final(),
-  ]).toString("hex");
-  user.publicKey = iv.toString("hex");
+  user.privateKey = privateKey;
+  user.publicKey = publicKey;
 
   await user.save();
 };
@@ -348,34 +379,14 @@ userSchema.methods.getEncryptionKey = function () {
 
 userSchema.methods.changeEncryptionKey = async function (randomKey: Buffer) {
   const user = this;
-  const userPassword = user.password;
-  const masterPassword = env.key!;
 
-  const iv = crypto.randomBytes(16);
-  const USER_CIPHER_KEY = crypto
-    .createHash("sha256")
-    .update(userPassword)
-    .digest();
-  const cipher = crypto.createCipheriv("aes-256-cbc", USER_CIPHER_KEY, iv);
-  let encryptedText = cipher.update(randomKey);
-  encryptedText = Buffer.concat([encryptedText, cipher.final()]);
-
-  const MASTER_CIPHER_KEY = crypto
-    .createHash("sha256")
-    .update(masterPassword)
-    .digest();
-  const masterCipher = crypto.createCipheriv(
-    "aes-256-cbc",
-    MASTER_CIPHER_KEY,
-    iv
+  const { privateKey, publicKey } = wrapDataKey(
+    user.password,
+    randomKey,
+    env.key!
   );
-  const masterEncryptedText = masterCipher.update(encryptedText);
-
-  user.privateKey = Buffer.concat([
-    masterEncryptedText,
-    masterCipher.final(),
-  ]).toString("hex");
-  user.publicKey = iv.toString("hex");
+  user.privateKey = privateKey;
+  user.publicKey = publicKey;
 
   await user.save();
 };

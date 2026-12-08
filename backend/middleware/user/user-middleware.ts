@@ -75,3 +75,50 @@ export const loginAccountValidationRules = [
     ),
   middlewareValidationFunction,
 ];
+
+const emailRule = () =>
+  body("email")
+    .exists()
+    .withMessage("Email is required")
+    .isString()
+    .withMessage("Email must be a string")
+    .isLength({ min: 3, max: 320 })
+    .withMessage(
+      "Email must be at least 3 characters and at most 320 characters"
+    )
+    .isEmail()
+    .withMessage("Email is invalid");
+
+// PATCH (links sent by mail)
+
+export const sendPasswordResetValidationRules = [
+  emailRule(),
+  middlewareValidationFunction,
+];
+
+export const resetPasswordValidationRules = [
+  body("passwordToken")
+    .exists()
+    .withMessage("Password token is required")
+    .isString()
+    .withMessage("Password token must be a string"),
+  body("password")
+    .exists()
+    .withMessage("Password is required")
+    .isString()
+    .withMessage("Password must be a string")
+    .isLength({ min: 6, max: 256 })
+    .withMessage(
+      "Password must be at least 6 characters and at most 256 characters"
+    ),
+  middlewareValidationFunction,
+];
+
+export const verifyEmailValidationRules = [
+  body("emailToken")
+    .exists()
+    .withMessage("Email token is required")
+    .isString()
+    .withMessage("Email token must be a string"),
+  middlewareValidationFunction,
+];

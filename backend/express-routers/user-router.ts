@@ -7,7 +7,16 @@ import {
   changePasswordValidationRules,
   createAccountValidationRules,
   loginAccountValidationRules,
+  resetPasswordValidationRules,
+  sendPasswordResetValidationRules,
+  verifyEmailValidationRules,
 } from "../middleware/user/user-middleware";
+import {
+  createAccountLimiter,
+  emailLimiter,
+  loginLimiter,
+  refreshLimiter,
+} from "../middleware/rate-limit";
 
 const userController = new UserController();
 
@@ -23,6 +32,7 @@ router.get("/user-service/user-detailed", auth, userController.getUserDetailed);
 
 router.post(
   "/user-service/login",
+  loginLimiter,
   loginAccountValidationRules,
   userController.login
 );
@@ -33,11 +43,17 @@ router.post("/user-service/logout-all", authLogout, userController.logoutAll);
 
 router.post(
   "/user-service/create",
+  createAccountLimiter,
   createAccountValidationRules,
   userController.createUser
 );
 
-router.post("/user-service/get-token", authRefresh, userController.getToken);
+router.post(
+  "/user-service/get-token",
+  refreshLimiter,
+  authRefresh,
+  userController.getToken
+);
 
 // PATCH
 
@@ -51,15 +67,28 @@ router.patch(
 router.patch(
   "/user-service/resend-verify-email",
   auth,
+  emailLimiter,
   userController.resendVerifyEmail
 );
 
-router.patch("/user-service/verify-email", userController.verifyEmail);
+router.patch(
+  "/user-service/verify-email",
+  emailLimiter,
+  verifyEmailValidationRules,
+  userController.verifyEmail
+);
 
-router.patch("/user-service/reset-password", userController.resetPassword);
+router.patch(
+  "/user-service/reset-password",
+  emailLimiter,
+  resetPasswordValidationRules,
+  userController.resetPassword
+);
 
 router.patch(
   "/user-service/send-password-reset",
+  emailLimiter,
+  sendPasswordResetValidationRules,
   userController.sendPasswordReset
 );
 

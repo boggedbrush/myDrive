@@ -27,6 +27,16 @@ const folderSchema = new mongoose.Schema(
     },
     personalFolder: Boolean,
     trashed: Boolean,
+    // When the folder was moved to the trash (absent on folders trashed by
+    // myDrive 4.0.x and earlier, and on folders that are not in the trash).
+    trashedAt: Date,
+    // Set when the folder went to the trash because an ancestor folder was
+    // trashed: the id of that folder. Absent on a folder that was trashed
+    // itself (it is then a top-level item of the trash).
+    trashedWith: String,
+    // Set while the folder is being deleted for good (see the same field on
+    // files).
+    deleting: String,
   },
   {
     timestamps: true,
@@ -44,6 +54,9 @@ export interface FolderInterface
   _doc?: any;
   personalFolder?: boolean;
   trashed: boolean | null;
+  trashedAt?: Date;
+  trashedWith?: string;
+  deleting?: string;
 }
 
 folderSchema.index({ createdAt: 1 }, { background: true });

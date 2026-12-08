@@ -17,7 +17,6 @@ import {
   makePublicValidationRules,
   moveFileValidationRules,
   moveMultiValidationRules,
-  removeVideoStreamTokenValidationRules,
   renameFileValidationRules,
   restoreFileValidationRules,
   restoreMultiValidationRules,
@@ -25,6 +24,7 @@ import {
   trashFileValidationRules,
   trashMultiValidationRules,
 } from "../middleware/files/files-middleware";
+import { publicLinkLimiter } from "../middleware/rate-limit";
 
 const fileController = new FileController();
 
@@ -48,12 +48,14 @@ router.get(
 
 router.get(
   "/file-service/public/download/:id/:tempToken",
+  publicLinkLimiter,
   getPublicDownloadValidationRules,
   fileController.getPublicDownload
 );
 
 router.get(
   "/file-service/public/info/:id/:tempToken",
+  publicLinkLimiter,
   getPublicDownloadValidationRules,
   fileController.getPublicInfo
 );
@@ -187,13 +189,6 @@ router.patch(
 );
 
 // DELETE
-
-router.delete(
-  "/file-service/remove/token-video/:id",
-  auth,
-  removeVideoStreamTokenValidationRules,
-  fileController.removeTempToken
-);
 
 router.delete(
   "/file-service/remove",

@@ -4,9 +4,9 @@
  * drop, move dialog) shows the same snackbar with a working Undo and leaves
  * every cached list up to date.
  *
- * The backend moves an item to the root of My Drive when it is trashed (and
- * restore leaves it there), so Undo of a trash restores the items and then
- * moves each one back into the folder it came from.
+ * Trashed items keep their place in the tree, and restore puts each one back
+ * where it was trashed from (or in My Drive when that folder is gone or in
+ * the trash itself), so Undo of a trash is a plain restore.
  */
 import { useCallback } from "react";
 import { QueryClient, useQueryClient } from "@tanstack/react-query";
@@ -17,13 +17,15 @@ import {
   trashMultiAPI,
 } from "../api/filesAPI";
 import { deleteItemsPopup } from "../popups/file";
-import { deleteFolderPopup } from "../popups/folder";
+import { deleteFolderPopup, emptyTrashPopup } from "../popups/folder";
+import { emptyTrashAPI } from "../api/foldersAPI";
 import { deleteFilePopup } from "../popups/file";
 import { resetMultiSelect, SelectionItem } from "../reducers/selected";
 import { showSnackbar } from "../components/ui";
 import { useAppDispatch } from "./store";
 import { FileInterface } from "../types/file";
 import { FolderInterface } from "../types/folders";
+import { apiErrorMessage } from "../utils/apiError";
 
 /** Every query that lists or describes files and folders. */
 const DRIVE_QUERY_KEYS = [
@@ -68,13 +70,11 @@ const nameOf = (item: SelectionItem) =>
 const describe = (items: SelectionItem[]) =>
   items.length === 1 ? `“${nameOf(items[0])}”` : `${items.length} items`;
 
-/** Strip the payload down to what the multi endpoints read. */
+/** The multi endpoints read only each item's type and id. */
 const payload = (items: SelectionItem[]) =>
   items.map((item) => ({
     type: item.type || (item.folder ? "folder" : "file"),
     id: item.id,
-    file: item.file,
-    folder: item.folder,
   }));
 
 const groupByParent = (items: SelectionItem[]) => {
@@ -86,12 +86,18 @@ const groupByParent = (items: SelectionItem[]) => {
   return groups;
 };
 
-/** Put items back into the folders they were in (they are at the root now). */
-const moveBack = async (items: SelectionItem[]) => {
-  for (const [parent, group] of groupByParent(items)) {
-    if (parent === "/") continue;
-    await moveMultiAPI(payload(group), parent);
-  }
+/** Where restore-multi reports each item went back to. */
+type RestoredItem = { id: string; parent: string; parentName: string | null };
+
+/** "restored to “Photos”", or "restored" when they went to different places. */
+const restoredTo = (restored: RestoredItem[] | undefined) => {
+  if (!restored?.length) return "restored";
+  const parents = new Set(restored.map((item) => item.parent));
+  if (parents.size > 1) return "restored to their original folders";
+  const { parent, parentName } = restored[0];
+  return parent === "/" || !parentName
+    ? "restored to My Drive"
+    : `restored to “${parentName}”`;
 };
 
 export const useItemMutations = () => {
@@ -114,7 +120,7 @@ export const useItemMutations = () => {
         await trashMultiAPI(payload(items));
       } catch (e) {
         console.log("Error moving to trash", e);
-        showSnackbar("Couldn’t move to trash. Try again.");
+        showSnackbar(apiErrorMessage(e, "Couldn’t move to trash. Try again."));
         invalidate();
         return false;
       }
@@ -126,7 +132,6 @@ export const useItemMutations = () => {
           onClick: async () => {
             try {
               await restoreMultiAPI(payload(items));
-              await moveBack(items);
               showSnackbar("Action undone");
             } catch (e) {
               console.log("Error undoing trash", e);
@@ -144,17 +149,18 @@ export const useItemMutations = () => {
   const restore = useCallback(
     async (items: SelectionItem[]) => {
       if (!items.length) return false;
+      let restored: RestoredItem[] | undefined;
       try {
-        await restoreMultiAPI(payload(items));
+        restored = (await restoreMultiAPI(payload(items)))?.items;
       } catch (e) {
         console.log("Error restoring", e);
-        showSnackbar("Couldn’t restore. Try again.");
+        showSnackbar(apiErrorMessage(e, "Couldn’t restore. Try again."));
         invalidate();
         return false;
       }
       clearSelection();
       invalidate();
-      showSnackbar(`${describe(items)} restored`, {
+      showSnackbar(`${describe(items)} ${restoredTo(restored)}`, {
         action: {
           label: "Undo",
           onClick: async () => {
@@ -189,7 +195,7 @@ export const useItemMutations = () => {
         await deleteMultiAPI(payload(items));
       } catch (e) {
         console.log("Error deleting", e);
-        showSnackbar("Couldn’t delete. Try again.");
+        showSnackbar(apiErrorMessage(e, "Couldn’t delete everything. Try again."));
         invalidate();
         return false;
       }
@@ -201,6 +207,23 @@ export const useItemMutations = () => {
     [clearSelection, invalidate]
   );
 
+  /** Asks for confirmation, then deletes everything in the trash. */
+  const emptyTrash = useCallback(async () => {
+    if (!(await emptyTrashPopup())) return false;
+    try {
+      await emptyTrashAPI();
+    } catch (e) {
+      console.log("Error emptying trash", e);
+      showSnackbar(apiErrorMessage(e, "Couldn’t empty the trash completely. Try again."));
+      invalidate();
+      return false;
+    }
+    clearSelection();
+    invalidate();
+    showSnackbar("Trash emptied");
+    return true;
+  }, [clearSelection, invalidate]);
+
   const move = useCallback(
     async (items: SelectionItem[], parentId: string, parentName: string) => {
       const list = items.filter(
@@ -211,7 +234,7 @@ export const useItemMutations = () => {
         await moveMultiAPI(payload(list), parentId);
       } catch (e) {
         console.log("Error moving", e);
-        showSnackbar("Couldn’t move. Try again.");
+        showSnackbar(apiErrorMessage(e, "Couldn’t move. Try again."));
         invalidate();
         return false;
       }
@@ -239,5 +262,5 @@ export const useItemMutations = () => {
     [clearSelection, invalidate]
   );
 
-  return { trash, restore, deleteForever, move, invalidate };
+  return { trash, restore, deleteForever, emptyTrash, move, invalidate };
 };

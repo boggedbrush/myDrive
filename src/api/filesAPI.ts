@@ -2,12 +2,10 @@ import { QueryFunctionContext } from "@tanstack/react-query";
 import axios from "../axiosInterceptor";
 import type { AxiosRequestConfig } from "axios";
 
-/** Item payload of the *-multi endpoints (the selection item shape). */
+/** Item payload of the *-multi endpoints: only the type and the id. */
 export interface MultiItem {
   type: string;
   id: string;
-  file?: unknown;
-  folder?: unknown;
 }
 import { getUserToken } from "./userAPI";
 import getBackendURL from "../utils/getBackendURL";

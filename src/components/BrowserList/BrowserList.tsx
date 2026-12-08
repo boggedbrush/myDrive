@@ -12,6 +12,7 @@ import FileItem from "../FileItem/FileItem";
 import FolderItem from "../FolderItem/FolderItem";
 import { BrowserSortButton, SortArrow, SortField, useBrowserSort } from "../BrowserSort/BrowserSort";
 import { recentGroupFor } from "../BrowserContext/browserFormat";
+import { useUtils } from "../../hooks/utils";
 
 export type BrowserListMode = "default" | "storage" | "recent" | "home";
 
@@ -54,6 +55,7 @@ const SortHeader = ({
 };
 
 const BrowserList = memo(({ folders = [], files, mode = "default", quick }: BrowserListProps) => {
+  const { isTrash } = useUtils();
   const sortable = mode === "default";
   const storage = mode === "storage";
 
@@ -110,7 +112,11 @@ const BrowserList = memo(({ folders = [], files, mode = "default", quick }: Brow
               <span className="browser-th__label">Owner</span>
             </div>
           )}
-          {sortable ? (
+          {isTrash ? (
+            <div role="columnheader" className="browser-th browser-th--modified">
+              <span className="browser-th__label">Date trashed</span>
+            </div>
+          ) : sortable ? (
             <SortHeader field="modified" label="Last modified" className="browser-th--modified" />
           ) : (
             <div

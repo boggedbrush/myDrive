@@ -29,6 +29,14 @@ import debounce from "../utils/debounce";
 import { addUpload, editUpload } from "../reducers/uploader";
 import { uploadFolderAPI } from "../api/foldersAPI";
 import { invalidateDriveQueries } from "./itemMutations";
+import { showSnackbar } from "../components/ui";
+import { apiErrorMessage } from "../utils/apiError";
+
+/** Tells the user why an upload failed (nothing for one they cancelled). */
+const reportUploadError = (e: unknown, name: string) => {
+  if (axiosNonInterceptor.isCancel(e)) return;
+  showSnackbar(apiErrorMessage(e, `Couldn’t upload “${name}”. Try again.`));
+};
 
 export const useFiles = (enabled = true) => {
   const params = useParams();
@@ -209,6 +217,7 @@ export const useUploader = () => {
         .catch((e) => {
           debounceDispatch.cancel();
           console.log("Error uploading file", e);
+          reportUploadError(e, currentFile.name);
           dispatch(
             editUpload({
               id: currentID,
@@ -293,6 +302,7 @@ export const useUploader = () => {
       })
       .catch((e) => {
         console.log("Error uploading folder", e);
+        reportUploadError(e, parentName);
         dispatch(
           editUpload({
             id: currentID,
