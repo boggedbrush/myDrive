@@ -2,10 +2,10 @@
  * BrowserContext - selection, keyboard, open and drag-to-move behaviour for the
  * file browser (Dataform and its items), modelled on Drive's web file list.
  *
- * Selection lives in the existing redux `selected` slice: every selection is a
- * multi-select map (so the selection toolbar shows "N selected"), and the
- * details panel (`mainSection`) follows the focused item only while it is
- * open. Item order for ranges and arrow keys is read from the DOM
+ * Selection lives in the redux `selected` slice (see reducers/selected.ts for
+ * the model): one click selects one item and the selection toolbar shows
+ * "1 selected"; the details panel is a separate open flag and follows the
+ * primary (focused) item. Item order for ranges and arrow keys is read from the DOM
  * (`[data-browser-item]` inside the root), so collapsed sections, filters and
  * date groups are respected automatically.
  */
@@ -15,35 +15,27 @@ import {
   RefObject,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { useStore } from "react-redux";
 import { useLocation, useNavigate } from "react-router";
-import { useQueryClient } from "@tanstack/react-query";
 import { useAppDispatch, useAppSelector } from "../../hooks/store";
 import { RootState } from "../../store/configureStore";
 import {
   addNavigationMap,
   resetMultiSelect,
-  setMainSelect,
-  setMultiSelectMode,
   setPopupSelect,
+  setSelection as setSelectionAction,
+  toggleDetailsOpen,
 } from "../../reducers/selected";
 import { FileInterface } from "../../types/file";
 import { FolderInterface } from "../../types/folders";
 import { useActions } from "../../hooks/actions";
 import { useUtils } from "../../hooks/utils";
-import {
-  deleteMultiAPI,
-  moveMultiAPI,
-  restoreMultiAPI,
-  trashMultiAPI,
-} from "../../api/filesAPI";
-import { deleteItemsPopup } from "../../popups/file";
-import { showSnackbar } from "../ui";
+import { useItemMutations } from "../../hooks/itemMutations";
+import { overlayCovered } from "../../utils/overlay";
 
 export interface BrowserItem {
   id: string;
@@ -85,11 +77,7 @@ const toSelection = (item: BrowserItem) => ({
   folder: item.folder,
 });
 
-const EMPTY_MAIN = { type: "" as const, id: "", file: null, folder: null };
 export const DRAG_MIME = "application/x-mydrive-items";
-
-const itemParent = (item: BrowserItem) =>
-  item.folder ? item.folder.parent : item.file?.metadata.parent || "/";
 
 interface BrowserContextValue {
   rootRef: RefObject<HTMLDivElement | null>;
@@ -111,7 +99,7 @@ interface BrowserContextValue {
   onKeyDown: (e: React.KeyboardEvent) => void;
   onBackgroundClick: (e: React.MouseEvent) => void;
   onContainerFocus: (e: React.FocusEvent) => void;
-  toggleDetails: (currentFolder?: FolderInterface | null) => void;
+  toggleDetails: () => void;
   /** Drag source props for an item. */
   dragSourceProps: (id: string) => {
     draggable: boolean;
@@ -162,7 +150,6 @@ export const BrowserProvider = ({
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const location = useLocation();
-  const queryClient = useQueryClient();
   const { isTrash } = useUtils();
   const actions = useActions({});
   const singleClickFolders = useAppSelector(
@@ -191,10 +178,6 @@ export const BrowserProvider = ({
     if (typeFilter !== "all") setTypeFilter("all");
   }
 
-  // Selection belongs to the page it was made on.
-  useEffect(() => {
-    if (store.getState().selected.multiSelectMode) dispatch(resetMultiSelect());
-  }, [location.pathname, dispatch, store]);
 
   const elements = useCallback(
     () =>
@@ -233,28 +216,13 @@ export const BrowserProvider = ({
 
   const setSelection = useCallback(
     (ids: string[], focusId?: string) => {
-      const state = store.getState().selected;
-      const detailsOpen = state.mainSection.id !== "";
-      const selection = ids
+      const items = ids
         .map((id) => itemsRef.current.get(id))
-        .filter((item): item is BrowserItem => !!item);
-      // setMultiSelectMode folds the details item into the map, so clear it first.
-      if (detailsOpen) dispatch(setMainSelect(EMPTY_MAIN));
-      dispatch(resetMultiSelect());
-      if (selection.length) dispatch(setMultiSelectMode(selection.map(toSelection)));
-      if (detailsOpen) {
-        const focusItem =
-          (focusId && itemsRef.current.get(focusId)) ||
-          selection[selection.length - 1] ||
-          (state.mainSection.id ? state.mainSection : null);
-        if (focusItem && "kind" in focusItem) {
-          dispatch(setMainSelect(toSelection(focusItem)));
-        } else if (focusItem) {
-          dispatch(setMainSelect(focusItem));
-        }
-      }
+        .filter((item): item is BrowserItem => !!item)
+        .map(toSelection);
+      dispatch(setSelectionAction({ items, focusId }));
     },
-    [dispatch, store]
+    [dispatch]
   );
 
   const clearSelection = useCallback(() => {
@@ -376,95 +344,27 @@ export const BrowserProvider = ({
     [selectedIds, setSelection]
   );
 
-  const invalidate = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: ["files"] });
-    queryClient.invalidateQueries({ queryKey: ["folders"] });
-    queryClient.invalidateQueries({ queryKey: ["folder"] });
-    queryClient.invalidateQueries({ queryKey: ["quickFiles"] });
-    queryClient.invalidateQueries({ queryKey: ["storageUsage"] });
-    queryClient.invalidateQueries({ queryKey: ["move-folder-list"] });
-  }, [queryClient]);
-
-  const describe = (list: BrowserItem[]) =>
-    list.length === 1 ? `"${list[0].name}"` : `${list.length} items`;
+  const mutations = useItemMutations();
 
   const trashSelection = useCallback(async () => {
     const list = selectedIds()
       .map((id) => itemsRef.current.get(id))
-      .filter((item): item is BrowserItem => !!item);
+      .filter((item): item is BrowserItem => !!item)
+      .map(toSelection);
     if (!list.length) return;
-    const payload = list.map(toSelection);
-    try {
-      if (isTrash) {
-        const ok = await deleteItemsPopup();
-        if (!ok) return;
-        await deleteMultiAPI(payload);
-        clearSelection();
-        invalidate();
-        showSnackbar(`${describe(list)} deleted forever`);
-      } else {
-        await trashMultiAPI(payload);
-        clearSelection();
-        invalidate();
-        showSnackbar(`${describe(list)} moved to trash`, {
-          action: {
-            label: "Undo",
-            onClick: async () => {
-              try {
-                await restoreMultiAPI(payload);
-                invalidate();
-              } catch (err) {
-                console.log("Error restoring items", err);
-                showSnackbar("Couldn't restore the items");
-              }
-            },
-          },
-        });
-      }
-    } catch (err) {
-      console.log("Error trashing items", err);
-      showSnackbar(isTrash ? "Couldn't delete the items" : "Couldn't move to trash");
-    }
-  }, [clearSelection, invalidate, isTrash, selectedIds]);
+    if (isTrash) await mutations.deleteForever(list);
+    else await mutations.trash(list);
+  }, [isTrash, mutations, selectedIds]);
 
   const moveItems = useCallback(
     async (ids: string[], parentId: string, parentName: string) => {
       const list = ids
         .map((id) => itemsRef.current.get(id))
         .filter((item): item is BrowserItem => !!item)
-        .filter((item) => item.id !== parentId && itemParent(item) !== parentId);
-      if (!list.length) return;
-      try {
-        await moveMultiAPI(list.map(toSelection), parentId);
-        clearSelection();
-        invalidate();
-        showSnackbar(`Moved ${describe(list)} to ${parentName}`, {
-          action: {
-            label: "Undo",
-            onClick: async () => {
-              const byParent = new Map<string, BrowserItem[]>();
-              for (const item of list) {
-                const p = itemParent(item);
-                byParent.set(p, [...(byParent.get(p) || []), item]);
-              }
-              try {
-                for (const [p, group] of byParent) {
-                  await moveMultiAPI(group.map(toSelection), p);
-                }
-                invalidate();
-              } catch (err) {
-                console.log("Error undoing move", err);
-                showSnackbar("Couldn't undo the move");
-              }
-            },
-          },
-        });
-      } catch (err) {
-        console.log("Error moving items", err);
-        showSnackbar("Couldn't move the items");
-      }
+        .map(toSelection);
+      await mutations.move(list, parentId, parentName);
     },
-    [clearSelection, invalidate]
+    [mutations]
   );
 
   const nearestVertical = useCallback(
@@ -502,7 +402,7 @@ export const BrowserProvider = ({
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      if (isTypingTarget(target)) return;
+      if (isTypingTarget(target) || overlayCovered()) return;
       const ids = domIds();
       if (!ids.length) return;
       const mod = e.ctrlKey || e.metaKey;
@@ -636,34 +536,9 @@ export const BrowserProvider = ({
     [clearSelection]
   );
 
-  const toggleDetails = useCallback(
-    (currentFolder?: FolderInterface | null) => {
-      const state = store.getState().selected;
-      if (state.mainSection.id) {
-        dispatch(setMainSelect(EMPTY_MAIN));
-        return;
-      }
-      const selected = Object.keys(state.multiSelectMap);
-      const id =
-        focusedRef.current && selected.includes(focusedRef.current)
-          ? focusedRef.current
-          : selected[selected.length - 1];
-      const item = id ? itemsRef.current.get(id) : undefined;
-      if (item) {
-        dispatch(setMainSelect(toSelection(item)));
-      } else if (currentFolder) {
-        dispatch(
-          setMainSelect({
-            type: "folder",
-            id: currentFolder._id,
-            folder: currentFolder,
-            file: null,
-          })
-        );
-      }
-    },
-    [dispatch, store]
-  );
+  const toggleDetails = useCallback(() => {
+    dispatch(toggleDetailsOpen());
+  }, [dispatch]);
 
   const dragSourceProps = useCallback(
     (id: string) => ({

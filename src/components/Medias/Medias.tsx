@@ -1,11 +1,12 @@
-import React, { memo, useEffect, useMemo, useRef, useState } from "react";
+import React, { memo, useEffect, useMemo } from "react";
+import { useLocation } from "react-router";
 import MediaItem from "../MediaItem/MediaItem";
 import { useFiles } from "../../hooks/files";
 import MultiSelectBar from "../MultiSelectBar/MultiSelectBar";
 import { useInfiniteScroll } from "../../hooks/infiniteScroll";
 import { useAppDispatch, useAppSelector } from "../../hooks/store";
 import { setMediaFilter, setSortBy } from "../../reducers/filter";
-import { removeNavigationMap } from "../../reducers/selected";
+import { removeNavigationMap, resetMultiSelect } from "../../reducers/selected";
 import { FileInterface } from "../../types/file";
 import { Chip, CircularProgress, Icon, Skeleton } from "../ui";
 
@@ -56,49 +57,38 @@ const Medias = memo(
   ({ scrollDivRef }: { scrollDivRef: React.RefObject<HTMLDivElement | null> }) => {
     const {
       data: files,
-      fetchNextPage: filesFetchNextPage,
-      isFetchingNextPage: isFetchingNextPageState,
+      fetchNextPage,
+      hasNextPage,
+      isFetchingNextPage,
       isLoading: isLoadingFiles,
     } = useFiles();
-    const [initialLoad, setInitialLoad] = useState(true);
     const { sentinelRef, reachedIntersect } = useInfiniteScroll();
+    const { pathname } = useLocation();
     const sortBy = useAppSelector((state) => state.filter.sortBy);
     const mediaFilter = useAppSelector((state) => state.filter.mediaFilter);
-    const navigationMap = useAppSelector((state) => {
-      return state.selected.navigationMap[window.location.pathname];
-    });
-    const selectionActive = useAppSelector(
-      (state) =>
-        state.selected.multiSelectMode ||
-        (state.selected.mainSection.id !== "" &&
-          (!!state.selected.mainSection.file ||
-            !!state.selected.mainSection.folder))
+    const navigationMap = useAppSelector(
+      (state) => state.selected.navigationMap[pathname]
     );
-    const isFetchingNextPage = useRef(false);
+    const selectionActive = useAppSelector(
+      (state) => state.selected.multiSelectCount > 0
+    );
 
     const dispatch = useAppDispatch();
 
+    // Infinite scroll: keep fetching while the sentinel is visible.
     useEffect(() => {
-      if (initialLoad) {
-        setInitialLoad(false);
-        return;
-      } else if (!files || isFetchingNextPage.current) {
-        return;
+      if (reachedIntersect && hasNextPage && !isFetchingNextPage && !isLoadingFiles) {
+        fetchNextPage();
       }
-      if (reachedIntersect && !isLoadingFiles) {
-        isFetchingNextPage.current = true;
-        filesFetchNextPage().then(() => {
-          isFetchingNextPage.current = false;
-        });
-      }
-    }, [reachedIntersect, initialLoad, isLoadingFiles]);
+    }, [reachedIntersect, hasNextPage, isFetchingNextPage, isLoadingFiles, fetchNextPage, files]);
 
+    // Restore a saved scroll position once the first page is in.
     useEffect(() => {
-      if (!initialLoad && navigationMap) {
+      if (!isLoadingFiles && navigationMap) {
         scrollDivRef.current?.scrollTo(0, navigationMap.scrollTop);
-        dispatch(removeNavigationMap(window.location.pathname));
+        dispatch(removeNavigationMap(pathname));
       }
-    }, [initialLoad, navigationMap, window.location.pathname]);
+    }, [isLoadingFiles, navigationMap, pathname, dispatch, scrollDivRef]);
 
     const switchOrderSortBy = () => {
       let newSortBy = "";
@@ -153,6 +143,11 @@ const Medias = memo(
       <div
         className="drive-content media-page select-none"
         ref={scrollDivRef}
+        onClick={(e) => {
+          const target = e.target as HTMLElement;
+          if (target.closest(".media-tile, button, [role='toolbar']")) return;
+          if (selectionActive) dispatch(resetMultiSelect());
+        }}
       >
         <div className="media-page__inner">
           <h1 className="media-page__title">Media</h1>
@@ -234,7 +229,7 @@ const Medias = memo(
               </section>
             ))}
 
-          {isFetchingNextPageState && (
+          {isFetchingNextPage && (
             <div className="media-page__more">
               <CircularProgress size={32} aria-label="Loading more" />
             </div>

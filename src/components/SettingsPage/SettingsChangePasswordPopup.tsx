@@ -1,8 +1,7 @@
 import { useState } from "react";
-import { toast } from "react-toastify";
 import { changePasswordAPI } from "../../api/userAPI";
 import { AxiosError } from "axios";
-import { Button, Dialog } from "../ui";
+import { Button, Dialog, showSnackbar } from "../ui";
 import { PasswordField } from "../LoginPage/AuthCard";
 
 interface SettingsChangePasswordPopupProps {
@@ -67,16 +66,14 @@ const SettingsChangePasswordPopup: React.FC<
     if (inputDisabled) return;
     setLoadingChangePassword(true);
     try {
-      await toast.promise(changePasswordAPI(currentPassword, newPassword), {
-        pending: "Changing password...",
-        success: "Password Changed",
-      });
+      await changePasswordAPI(currentPassword, newPassword);
+      showSnackbar("Password changed");
       closePopup();
     } catch (e) {
       if (e instanceof AxiosError && e.response?.status === 401) {
-        toast.error("Incorrect password");
+        showSnackbar("Incorrect current password");
       } else {
-        toast.error("Error changing password");
+        showSnackbar("Couldn\u2019t change the password. Try again.");
       }
       console.log("Error changing password", e);
     } finally {

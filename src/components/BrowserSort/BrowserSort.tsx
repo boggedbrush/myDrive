@@ -21,6 +21,11 @@ export const useBrowserSort = () => {
     (nextField: SortField, nextAscending: boolean) => {
       const prefix = nextField === "name" ? "alp" : "date";
       dispatch(setSortBy(`${prefix}_${nextAscending ? "asc" : "desc"}`));
+      // Same keys as Settings > Sorting, so the choice survives a reload.
+      if (nextField === "name") window.localStorage.setItem("sort-name", "true");
+      else window.localStorage.removeItem("sort-name");
+      if (nextAscending) window.localStorage.setItem("order-asc", "true");
+      else window.localStorage.removeItem("order-asc");
     },
     [dispatch]
   );

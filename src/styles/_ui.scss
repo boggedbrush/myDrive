@@ -1,7 +1,6 @@
 // =============================================================================
-// Shared UI primitives (src/components/ui). Owner: foundation.
-// Screen agents: do not edit; compose these components or style your own
-// wrappers in your drive/ partial.
+// Shared UI primitives (src/components/ui).
+// Screens compose these components and style their own wrappers in drive/.
 // =============================================================================
 @use "./mixins" as *;
 
@@ -261,6 +260,58 @@
   }
 }
 
+// Bottom sheet (Menu `sheet`): full width at the bottom, 48px rows.
+@keyframes ui-menu-sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+
+.ui-menu-scrim {
+  position: fixed;
+  z-index: var(--z-menu);
+  inset: 0;
+  background: var(--color-scrim);
+  animation: ui-fade-in var(--motion-duration-short3) linear;
+}
+
+.ui-menu--sheet {
+  top: auto;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: auto;
+  max-width: none;
+  max-height: 80dvh;
+  padding: 0 0 max(8px, env(safe-area-inset-bottom));
+  border-radius: var(--shape-xl) var(--shape-xl) 0 0;
+  background: var(--color-surface-container-low);
+  box-shadow: var(--shadow-elevation-3);
+
+  &[data-visible="true"] {
+    animation: ui-menu-sheet-in var(--motion-duration-medium2) var(--ease-emphasized);
+  }
+
+  .ui-menu__item {
+    min-height: 48px;
+    padding: 0 24px;
+  }
+
+  .ui-menu__divider {
+    margin: 4px 0;
+  }
+}
+
+.ui-menu__sheet-title {
+  @include truncate;
+  margin-bottom: 4px;
+  padding: 16px 24px 12px;
+  border-bottom: 1px solid var(--color-divider);
+  color: var(--color-on-surface);
+  font: var(--type-title-medium);
+}
+
 .ui-menu__item-wrap {
   display: block;
 }
@@ -462,6 +513,10 @@
 
 .ui-dialog__body {
   min-height: 0;
+  // Room for an outlined field's floating label, which sits above the
+  // field's top edge and would otherwise be cut off by overflow:auto.
+  margin-top: -8px;
+  padding-top: 8px;
   overflow: auto;
   color: var(--color-on-surface-variant);
   font: var(--type-body-medium);

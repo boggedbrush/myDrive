@@ -6,7 +6,6 @@ import {
   setMultiSelectMode,
   setPopupSelect,
 } from "../../reducers/selected";
-import mobilecheck from "../../utils/mobileCheck";
 import classNames from "classnames";
 import { useContextMenu } from "../../hooks/contextMenu";
 import ContextMenu from "../ContextMenu/ContextMenu";
@@ -19,17 +18,11 @@ type MediaItemType = {
 
 const MediaItem: React.FC<MediaItemType> = memo(({ file }) => {
   const [thumbnailError, setThumbnailError] = useState(false);
-  const elementSelected = useAppSelector((state) => {
-    if (state.selected.mainSection.type !== "file") return false;
-    return state.selected.mainSection.id === file._id;
-  });
-  const elementMultiSelected = useAppSelector((state) => {
-    if (!state.selected.multiSelectMode) return false;
-    const selected = state.selected.multiSelectMap[file._id];
-    return selected && selected.type === "file";
-  });
-  const multiSelectMode = useAppSelector(
-    (state) => state.selected.multiSelectMode
+  const selected = useAppSelector(
+    (state) => !!state.selected.multiSelectMap[file._id]
+  );
+  const selecting = useAppSelector(
+    (state) => state.selected.multiSelectCount > 0
   );
   const {
     onContextMenu,
@@ -40,82 +33,70 @@ const MediaItem: React.FC<MediaItemType> = memo(({ file }) => {
     clickStopPropagation,
     ...contextMenuState
   } = useContextMenu();
-  const lastSelected = useRef(0);
+  const pointerType = useRef("mouse");
   const dispatch = useAppDispatch();
   const thumbnail = `${getBackendURL()}/file-service/thumbnail/${
     file.metadata.thumbnailID
   }`;
+  const item = { type: "file" as const, id: file._id, file, folder: null };
 
-  // TODO: See if we can memoize this and remove any
+  const open = () => dispatch(setPopupSelect({ type: "file", file }));
+  const toggle = () => dispatch(setMultiSelectMode([item]));
+
+  // Same model as the file browser: click selects, double click opens,
+  // Ctrl/Cmd click adds; on touch a tap opens, or toggles while selecting.
   const mediaItemClick = (e: React.MouseEvent<HTMLDivElement, MouseEvent>) => {
-    const multiSelectKey = e.metaKey || e.ctrlKey;
-    if (multiSelectMode || multiSelectKey) {
-      dispatch(
-        setMultiSelectMode([
-          {
-            type: "file",
-            id: file._id,
-            file: file,
-            folder: null,
-          },
-        ])
-      );
+    if (e.metaKey || e.ctrlKey) return toggle();
+    if (pointerType.current === "touch") {
+      if (selecting) toggle();
+      else open();
       return;
     }
-    const currentDate = Date.now();
-
-    if (!elementSelected) {
-      // dispatch(startSetSelectedItem(file._id, true, true));
-      dispatch(
-        setMainSelect({ file, id: file._id, type: "file", folder: null })
-      );
-      lastSelected.current = Date.now();
-      return;
-    }
-
-    const isMobile = mobilecheck();
-
-    if (isMobile || currentDate - lastSelected.current < 1500) {
-      dispatch(setPopupSelect({ type: "file", file }));
-    }
-
-    lastSelected.current = Date.now();
+    dispatch(setMainSelect(item));
   };
 
   const toggleSelect = (e: React.SyntheticEvent) => {
     e.stopPropagation();
-    dispatch(
-      setMultiSelectMode([
-        { type: "file", id: file._id, file: file, folder: null },
-      ])
-    );
+    toggle();
   };
 
-  const selected = elementSelected || elementMultiSelected;
+  const openMenu = (e: React.MouseEvent) => {
+    if (!selected) dispatch(setMainSelect(item));
+    onContextMenu(e);
+  };
 
   return (
     <div
       className={classNames("media-tile", {
         "media-tile--selected": selected,
-        "media-tile--selecting": multiSelectMode,
+        "media-tile--selecting": selecting,
       })}
       role="button"
       tabIndex={0}
       aria-label={`${file.metadata.isVideo ? "Video" : "Photo"} ${file.filename}`}
       aria-pressed={selected}
+      onPointerDown={(e) => (pointerType.current = e.pointerType || "mouse")}
       onClick={mediaItemClick}
+      onDoubleClick={(e) => {
+        if (e.metaKey || e.ctrlKey || pointerType.current === "touch") return;
+        open();
+      }}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget) return;
         if (e.key === "Enter") {
           e.preventDefault();
-          dispatch(setPopupSelect({ type: "file", file }));
+          open();
         } else if (e.key === " ") {
           e.preventDefault();
           toggleSelect(e);
         }
       }}
-      onContextMenu={onContextMenu}
-      onTouchStart={onTouchStart}
+      onContextMenu={openMenu}
+      onTouchStart={(e) =>
+        onTouchStart(e, () => {
+          if (!selected) dispatch(setMainSelect(item));
+        })
+      }
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
     >

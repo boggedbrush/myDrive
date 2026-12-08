@@ -5,13 +5,13 @@ import {
   makePublicAPI,
   removeLinkAPI,
 } from "../../api/filesAPI";
-import { useFiles, useQuickFiles } from "../../hooks/files";
+import { useInvalidateDrive } from "../../hooks/itemMutations";
+import { FileInterface } from "../../types/file";
 import {
   resetShareModal,
-  setMainSelect,
   setShareModal,
+  updateSelectedItem,
 } from "../../reducers/selected";
-import { toast } from "react-toastify";
 import {
   Avatar,
   Button,
@@ -32,96 +32,50 @@ const SharePopup = memo(() => {
     "private"
   );
   const dispatch = useAppDispatch();
-  const { refetch: refetchFiles } = useFiles(false);
-  const { refetch: refetchQuickFiles } = useQuickFiles(false);
+  const invalidate = useInvalidateDrive();
   const user = useAppSelector((state) => state.user.user);
   const accessMenu = useMenu();
   const doneRef = useRef<HTMLButtonElement>(null);
 
-  const makePublic = async () => {
+  const applyAccess = async (
+    request: () => Promise<FileInterface>,
+    message: string
+  ) => {
     try {
       setUpdating(true);
-      const { file: updatedFile } = await toast.promise(
-        makePublicAPI(file._id),
-        {
-          pending: "Making Public...",
-          success: "Public Link Generated",
-          error: "Error Making Public",
-        }
-      );
-      dispatch(
-        setMainSelect({
-          file: updatedFile,
-          id: updatedFile._id,
-          type: "file",
-          folder: null,
-        })
-      );
+      const updatedFile = await request();
+      if (!updatedFile?.metadata) throw new Error("Unexpected response");
+      dispatch(updateSelectedItem({ file: updatedFile }));
       dispatch(setShareModal(updatedFile));
-      refetchFiles();
-      refetchQuickFiles();
+      if (!updatedFile.metadata.link) setShareLink("");
+      invalidate();
+      showSnackbar(message);
     } catch (e) {
-      console.log("Error making file public", e);
+      console.log("Error changing link access", e);
+      showSnackbar("Couldn’t change link access. Try again.");
+      // Show the access the file really has.
+      setShareType(
+        file.metadata.link ? file.metadata.linkType || "public" : "private"
+      );
     } finally {
       setUpdating(false);
     }
   };
 
-  const makeOneTimePublic = async () => {
-    try {
-      setUpdating(true);
-      const { file: updatedFile } = await toast.promise(
-        makeOneTimePublicAPI(file._id),
-        {
-          pending: "Making Public...",
-          success: "Public Link Generated",
-          error: "Error Making Public",
-        }
-      );
-      dispatch(
-        setMainSelect({
-          file: updatedFile,
-          id: updatedFile._id,
-          type: "file",
-          folder: null,
-        })
-      );
-      dispatch(setShareModal(updatedFile));
-      refetchFiles();
-      refetchQuickFiles();
-    } catch (e) {
-      console.log("Error making file public", e);
-    } finally {
-      setUpdating(false);
-    }
-  };
+  const makePublic = () =>
+    applyAccess(
+      async () => (await makePublicAPI(file._id)).file,
+      "Anyone with the link can now download this file"
+    );
 
-  const removeLink = async () => {
-    try {
-      setUpdating(true);
-      const updatedFile = await toast.promise(removeLinkAPI(file._id), {
-        pending: "Removing Link...",
-        success: "Link Removed",
-        error: "Error Removing Link",
-      });
-      dispatch(
-        setMainSelect({
-          file: updatedFile,
-          id: updatedFile._id,
-          type: "file",
-          folder: null,
-        })
-      );
-      dispatch(setShareModal(updatedFile));
-      refetchFiles();
-      refetchQuickFiles();
-      setShareLink("");
-    } catch (e) {
-      console.log("Error removing link", e);
-    } finally {
-      setUpdating(false);
-    }
-  };
+  const makeOneTimePublic = () =>
+    applyAccess(
+      async () => (await makeOneTimePublicAPI(file._id)).file,
+      "One-time link created"
+    );
+
+  const removeLink = () =>
+    applyAccess(() => removeLinkAPI(file._id), "Link sharing turned off");
 
   const copyLink = () => {
     if (shareType === "private" || !shareLink) return;
@@ -170,7 +124,7 @@ const SharePopup = memo(() => {
     ) : type === "public" ? (
       <Icon name="public" size={20} />
     ) : (
-      <OneTimeIcon />
+      <Icon name="timer" size={20} />
     );
 
   const copyButton = (
@@ -254,7 +208,6 @@ const SharePopup = memo(() => {
         </div>
         <Menu
           {...accessMenu.props}
-          className="dialog-menu"
           aria-label="General access"
           minWidth={240}
         >
@@ -273,7 +226,7 @@ const SharePopup = memo(() => {
             Anyone with the link
           </MenuItem>
           <MenuItem
-            icon={<OneTimeIcon />}
+            icon="timer"
             checked={shareType === "one"}
             onSelect={() => changeAccess("one")}
           >
@@ -284,12 +237,5 @@ const SharePopup = memo(() => {
     </Dialog>
   );
 });
-
-// Material "timer" glyph; the shared Icon set has no one-time/timer icon.
-const OneTimeIcon = () => (
-  <svg viewBox="0 -960 960 960" width={20} height={20} fill="currentColor" aria-hidden="true">
-    <path d="M360-840v-80h240v80H360Zm80 440h80v-240h-80v240Zm40 320q-74 0-139.5-28.5T226-186q-49-49-77.5-114.5T120-440q0-74 28.5-139.5T226-694q49-49 114.5-77.5T480-800q62 0 119 20t107 58l56-56 56 56-56 56q38 50 58 107t20 119q0 74-28.5 139.5T734-186q-49 49-114.5 77.5T480-80Zm0-80q116 0 198-82t82-198q0-116-82-198t-198-82q-116 0-198 82t-82 198q0 116 82 198t198 82Zm0-280Z" />
-  </svg>
-);
 
 export default SharePopup;

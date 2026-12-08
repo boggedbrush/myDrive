@@ -1,20 +1,18 @@
 // =============================================================================
-// myDrive global stylesheet (Sass) - index. Owner: foundation.
+// myDrive global stylesheet (Sass) - index.
 //
 // Tokens + Tailwind live in ./theme.css (imported first from app.tsx).
-// This file only fixes the ORDER of the partials. Each partial has a single
-// owner; edit only your own (and add `@use "../mixins" as *;` style imports
-// at its top if you need mixins - already present in each).
+// This file only fixes the ORDER of the partials:
 //
-//   _mixins.scss          foundation  (no CSS output)
-//   base/_base.scss       foundation  element defaults, focus ring, helpers
-//   _ui.scss              foundation  src/components/ui primitives
-//   _shell.scss           foundation  header, search, sidebar, frame, details frame
-//   drive/_browser.scss   file browser agent: list/grid, breadcrumbs, quick access, toolbar
-//   drive/_menus.scss     menus agent: context menu, selection toolbar, details panel
-//   drive/_dialogs.scss   dialogs agent: share/move/file-info, SweetAlert2, uploader, toasts
-//   drive/_media.scss     media agent: media gallery, preview overlay, storage page
-//   drive/_pages.scss     pages agent: login, verify, reset, public download, settings
+//   _mixins.scss          shared mixins (no CSS output)
+//   base/_base.scss       element defaults, focus ring, helpers
+//   _ui.scss              src/components/ui primitives
+//   _shell.scss           header, search, sidebar, frame, details frame
+//   drive/_browser.scss   list/grid, breadcrumbs, quick access, toolbar
+//   drive/_menus.scss     context menu, selection toolbar, details panel
+//   drive/_dialogs.scss   share/move dialogs, uploader, snackbars
+//   drive/_media.scss     media gallery, preview overlay, storage page
+//   drive/_pages.scss     login, verify, reset, public download, settings
 // =============================================================================
 
 @use "./base/base";

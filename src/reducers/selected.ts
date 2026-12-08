@@ -1,8 +1,23 @@
+/**
+ * Selection, details panel and modal state for the file browser and media
+ * gallery.
+ *
+ * Selection model (shared by every surface):
+ * - `multiSelectMap` is THE selection. One click selects one item, Ctrl/Cmd or
+ *   Shift add to it. `multiSelectCount` and `multiSelectMode` are kept in step
+ *   with the map by every reducer (count = number of keys, mode = count > 0).
+ * - `mainSection` is the primary item of the selection (the focused / most
+ *   recently selected one). It is empty when nothing is selected. Single-item
+ *   actions (rename, share) and the details panel use it.
+ * - `detailsOpen` says whether the details panel is open. It is independent
+ *   of the selection: the panel stays open while the selection changes and
+ *   shows the current folder when nothing is selected.
+ */
 import { FileInterface } from "../types/file";
-import { createSlice, configureStore, PayloadAction } from "@reduxjs/toolkit";
+import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 import { FolderInterface } from "../types/folders";
 
-interface MainSecionType {
+export interface SelectionItem {
   type: "" | "quick-item" | "file" | "folder";
   id: string;
   file: FileInterface | null;
@@ -16,14 +31,15 @@ type MoveStateType = {
 };
 
 export interface SelectedStateType {
-  mainSection: MainSecionType;
+  mainSection: SelectionItem;
+  detailsOpen: boolean;
   popupModal: {
     type: "" | "quick-item" | "file";
     file: FileInterface | null;
   };
   multiSelectMode: boolean;
   multiSelectMap: {
-    [key: string]: MainSecionType;
+    [key: string]: SelectionItem;
   };
   multiSelectCount: number;
   shareModal: {
@@ -38,13 +54,16 @@ export interface SelectedStateType {
   };
 }
 
+export const EMPTY_SELECTION_ITEM: SelectionItem = {
+  type: "",
+  id: "",
+  file: null,
+  folder: null,
+};
+
 const initialState: SelectedStateType = {
-  mainSection: {
-    type: "",
-    id: "",
-    file: null,
-    folder: null,
-  },
+  mainSection: EMPTY_SELECTION_ITEM,
+  detailsOpen: false,
   popupModal: {
     type: "",
     file: null,
@@ -63,55 +82,96 @@ const initialState: SelectedStateType = {
   navigationMap: {},
 };
 
+const syncCounts = (state: SelectedStateType) => {
+  const ids = Object.keys(state.multiSelectMap);
+  state.multiSelectCount = ids.length;
+  state.multiSelectMode = ids.length > 0;
+  if (!ids.length) {
+    state.mainSection = EMPTY_SELECTION_ITEM;
+  } else if (!state.multiSelectMap[state.mainSection.id]) {
+    state.mainSection = state.multiSelectMap[ids[ids.length - 1]];
+  }
+};
+
 const selectedSlice = createSlice({
   name: "selected",
   initialState,
   reducers: {
-    setMainSelect: (state, action: PayloadAction<MainSecionType>) => {
-      state.mainSection = action.payload;
+    /** Replace the selection. `focusId` becomes the primary item (default: last). */
+    setSelection: (
+      state,
+      action: PayloadAction<{ items: SelectionItem[]; focusId?: string }>
+    ) => {
+      const { items, focusId } = action.payload;
+      state.multiSelectMap = {};
+      for (const item of items) {
+        if (item.id) state.multiSelectMap[item.id] = item;
+      }
+      const focus =
+        (focusId && state.multiSelectMap[focusId]) || items[items.length - 1];
+      state.mainSection = focus || EMPTY_SELECTION_ITEM;
+      syncCounts(state);
     },
-    resetSelected: () => initialState,
-    setMultiSelectMode: (state, action: PayloadAction<MainSecionType[]>) => {
-      const currentSelection = { ...state.mainSection };
-      state.mainSection = { type: "", id: "", file: null, folder: null };
-
-      const selects = action.payload;
-
-      const selectsIds = selects.map((select) => select.id);
-
-      for (const select of selects) {
-        if (
-          state.multiSelectMap[select.id] &&
-          state.multiSelectMap[select.id].type !== select.type
-        ) {
-          state.multiSelectMode = true;
-          state.multiSelectMap[select.id] = select;
-        } else if (state.multiSelectMap[select.id]) {
-          delete state.multiSelectMap[select.id];
-          const newCount = state.multiSelectCount - 1;
-          if (newCount === 0) {
-            state.multiSelectMode = false;
-          }
-          state.multiSelectCount = newCount;
+    /** Select exactly one item (or clear with an empty item). */
+    setMainSelect: (state, action: PayloadAction<SelectionItem>) => {
+      state.multiSelectMap = {};
+      if (action.payload.id) {
+        state.multiSelectMap[action.payload.id] = action.payload;
+      }
+      state.mainSection = action.payload.id
+        ? action.payload
+        : EMPTY_SELECTION_ITEM;
+      syncCounts(state);
+    },
+    /** Toggle items in and out of the selection. */
+    setMultiSelectMode: (state, action: PayloadAction<SelectionItem[]>) => {
+      for (const item of action.payload) {
+        if (state.multiSelectMap[item.id]) {
+          delete state.multiSelectMap[item.id];
         } else {
-          state.multiSelectMode = true;
-          state.multiSelectMap[select.id] = select;
-          state.multiSelectCount++;
+          state.multiSelectMap[item.id] = item;
+          state.mainSection = item;
         }
       }
-
-      if (
-        currentSelection.id !== "" &&
-        !selectsIds.includes(currentSelection.id)
-      ) {
-        state.multiSelectMap[currentSelection.id] = currentSelection;
-        state.multiSelectCount++;
-      }
+      syncCounts(state);
     },
+    /** Clear the selection (the details panel keeps its open state). */
     resetMultiSelect: (state) => {
-      state.multiSelectMode = false;
       state.multiSelectMap = {};
-      state.multiSelectCount = 0;
+      syncCounts(state);
+    },
+    /** Clear the selection and close every modal; keeps panel state and scroll positions. */
+    resetSelected: (state) => {
+      state.multiSelectMap = {};
+      syncCounts(state);
+      state.popupModal = initialState.popupModal;
+      state.shareModal = initialState.shareModal;
+      state.moveModal = initialState.moveModal;
+    },
+    setDetailsOpen: (state, action: PayloadAction<boolean>) => {
+      state.detailsOpen = action.payload;
+    },
+    toggleDetailsOpen: (state) => {
+      state.detailsOpen = !state.detailsOpen;
+    },
+    /** Swap in a fresh copy of an item (after share / rename) wherever it is held. */
+    updateSelectedItem: (
+      state,
+      action: PayloadAction<{ file?: FileInterface; folder?: FolderInterface }>
+    ) => {
+      const { file, folder } = action.payload;
+      const id = file?._id || folder?._id;
+      if (!id) return;
+      const patch = (item: SelectionItem) =>
+        item.id === id
+          ? { ...item, file: file || item.file, folder: folder || item.folder }
+          : item;
+      if (state.multiSelectMap[id]) {
+        state.multiSelectMap[id] = patch(state.multiSelectMap[id]);
+      }
+      state.mainSection = patch(state.mainSection);
+      if (file && state.popupModal.file?._id === id) state.popupModal.file = file;
+      if (file && state.shareModal.file?._id === id) state.shareModal.file = file;
     },
     setPopupSelect: (
       state,
@@ -132,10 +192,6 @@ const selectedSlice = createSlice({
       };
     },
     setShareModal: (state, action: PayloadAction<FileInterface>) => {
-      state.popupModal = {
-        type: "",
-        file: null,
-      };
       state.shareModal = {
         file: action.payload,
       };
@@ -162,26 +218,26 @@ const selectedSlice = createSlice({
         scrollTop: number;
       }>
     ) => {
-      const navigationMap = state.navigationMap;
-      navigationMap[action.payload.url] = {
+      state.navigationMap[action.payload.url] = {
         url: action.payload.url,
         scrollTop: action.payload.scrollTop,
       };
-      state.navigationMap = navigationMap;
     },
     removeNavigationMap: (state, action: PayloadAction<string>) => {
-      const navigationMap = state.navigationMap;
-      delete navigationMap[action.payload];
-      state.navigationMap = navigationMap;
+      delete state.navigationMap[action.payload];
     },
   },
 });
 
 export const {
+  setSelection,
   setMainSelect,
   resetSelected,
   setMultiSelectMode,
   resetMultiSelect,
+  setDetailsOpen,
+  toggleDetailsOpen,
+  updateSelectedItem,
   setPopupSelect,
   resetPopupSelect,
   setShareModal,

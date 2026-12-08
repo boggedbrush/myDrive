@@ -15,7 +15,6 @@ import {
   Skeleton,
 } from "../ui";
 import type { IconName } from "../ui";
-import { toast } from "react-toastify";
 
 type SettingsTab = "general" | "appearance" | "account";
 
@@ -48,11 +47,7 @@ const SettingsPage = () => {
   const logoutAfterError = async () => {
     setLoadError(false);
     try {
-      await toast.promise(logoutAPI(), {
-        pending: "Logging out...",
-        success: "Logged out",
-        error: "Error Logging Out",
-      });
+      await logoutAPI();
 
       window.localStorage.removeItem("hasPreviouslyLoggedIn");
 

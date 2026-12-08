@@ -1,11 +1,13 @@
 import DataForm from "../Dataform/Dataform";
 import RightSection from "../RightSection/RightSection";
-import { memo, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
+import { useLocation } from "react-router";
+import { resetMultiSelect } from "../../reducers/selected";
 import classNames from "classnames";
 import LeftSection from "../LeftSection/LeftSection";
 import { useUtils } from "../../hooks/utils";
 import Medias from "../Medias/Medias";
-import { useAppSelector } from "../../hooks/store";
+import { useAppDispatch, useAppSelector } from "../../hooks/store";
 import PhotoViewerPopup from "../PhotoViewerPopup/PhotoViewerPopup";
 import FileInfoPopup from "../FileInfoPopup/FileInfoPopup";
 import SharePopup from "../SharePopup/SharePopup";
@@ -27,10 +29,15 @@ const MainSection = memo(() => {
   const moveModalItemType = useAppSelector(
     (state) => state.selected.moveModal.type
   );
-  const detailsOpen = useAppSelector(
-    (state) => state.selected.mainSection.id !== ""
-  );
+  const detailsOpen = useAppSelector((state) => state.selected.detailsOpen);
   const scrollDivRef = useRef<HTMLDivElement>(null);
+  const dispatch = useAppDispatch();
+  const { pathname } = useLocation();
+
+  // A selection belongs to the page it was made on.
+  useEffect(() => {
+    dispatch(resetMultiSelect());
+  }, [pathname, dispatch]);
 
   const isMediaSelected =
     popupModalItem?.metadata.isVideo || popupModalItem?.metadata.hasThumbnail;

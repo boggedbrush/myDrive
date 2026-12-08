@@ -4,21 +4,10 @@ import {
   downloadPublicFileAPI,
   getPublicFileInfoAPI,
 } from "../../api/filesAPI";
-import { toast } from "react-toastify";
 import dayjs from "dayjs";
 import { FileInterface } from "../../types/file";
-import bytes from "bytes";
-import {
-  Button,
-  FILE_KIND_LABELS,
-  FileTypeIcon,
-  getFileKind,
-  Icon,
-  IconButton,
-  Logo,
-  SnackbarContainer,
-  Skeleton,
-} from "../ui";
+import formatStorageSize from "../../utils/formatStorageSize";
+import { Button, FILE_KIND_LABELS, FileTypeIcon, getFileKind, Icon, IconButton, Logo, SnackbarContainer, Skeleton, showSnackbar } from "../ui";
 import type { IconName } from "../ui";
 
 const PublicDownloadPage = () => {
@@ -35,7 +24,6 @@ const PublicDownloadPage = () => {
     } catch (e) {
       console.log("Error getting publicfile info", e);
       setFailed(true);
-      toast.error("Error getting public file");
     }
   }, [params.id, params.tempToken]);
 
@@ -58,7 +46,7 @@ const PublicDownloadPage = () => {
 
   const copyName = () => {
     navigator.clipboard.writeText(file!.filename);
-    toast.success("Filename Copied");
+    showSnackbar("Filename copied");
   };
 
   useEffect(() => {
@@ -137,7 +125,7 @@ const PublicDownloadPage = () => {
   }
 
   const formattedDate = dayjs(file.uploadDate).format("MMM D, YYYY, h:mm A");
-  const fileSize = bytes(file.metadata.size) ?? "Unknown";
+  const fileSize = formatStorageSize(file.metadata.size) ?? "Unknown";
   const kindLabel = FILE_KIND_LABELS[getFileKind(file.filename)];
 
   const linkIcon: IconName =

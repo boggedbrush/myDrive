@@ -1,91 +1,58 @@
-import React, { useCallback, useEffect } from "react";
-import { useLocation } from "react-router";
+import React, { useEffect } from "react";
 import { useAppDispatch, useAppSelector } from "../../hooks/store";
-import { resetMultiSelect, setMainSelect } from "../../reducers/selected";
+import { setDetailsOpen } from "../../reducers/selected";
 import { useUtils } from "../../hooks/utils";
 import { useActions } from "../../hooks/actions";
 import { IconButton, Menu, MenuItem, useMenu } from "../ui";
 import { useMultiSelectActions } from "./useMultiSelectActions";
+import { overlayCovered } from "../../utils/overlay";
 
 /**
- * Inline selection toolbar. Fills the width of whatever container it is
- * placed in; below 1100px it pins itself to the top of the screen.
+ * Selection toolbar (Drive's "N selected" bar). Shows whenever at least one
+ * item is selected; renders null otherwise.
  *
- * Shows for a multi-selection and for a single selected item. Renders null
- * when nothing is selected.
+ * One item: Share (files), Download, Move, Move to trash, and a More menu
+ * with Rename and details. Several items: the bulk actions. In Trash:
+ * Restore and Delete forever.
  *
- * Keyboard: the only global key handled here is Escape, which clears the
- * multi-selection (same as before the restyle).
+ * Escape clears the selection unless a dialog, menu or viewer has it.
  */
 const MultiSelectBar: React.FC = () => {
   const dispatch = useAppDispatch();
-  const location = useLocation();
-  const multiSelectMode = useAppSelector(
-    (state) => state.selected.multiSelectMode
-  );
-  const multiSelectCount = useAppSelector(
-    (state) => state.selected.multiSelectCount
-  );
+  const count = useAppSelector((state) => state.selected.multiSelectCount);
   const mainSection = useAppSelector((state) => state.selected.mainSection);
-  const popupOpen = useAppSelector((state) => !!state.selected.popupModal.file);
-  const { isTrash, isMedia } = useUtils();
+  const overlayOpen = useAppSelector(
+    (state) =>
+      !!state.selected.popupModal.file ||
+      !!state.selected.shareModal.file ||
+      !!state.selected.moveModal.type
+  );
+  const { isTrash } = useUtils();
   const multi = useMultiSelectActions();
   const actions = useActions({});
   const moreMenu = useMenu();
 
-  const closeMultiSelect = useCallback(() => {
-    dispatch(resetMultiSelect());
-  }, [dispatch]);
-
   useEffect(() => {
-    closeMultiSelect();
-  }, [location.pathname, closeMultiSelect]);
-
-  useEffect(() => {
+    if (!count || overlayOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" || e.key === "Esc") {
-        closeMultiSelect();
-      }
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.("[role='dialog'], [role='menu'], input, textarea"))
+        return;
+      if (overlayCovered()) return;
+      multi.clearSelection();
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [closeMultiSelect]);
+  }, [count, overlayOpen, multi]);
 
-  const singleMode =
-    !multiSelectMode &&
-    mainSection.id !== "" &&
-    (!!mainSection.file || !!mainSection.folder);
+  if (!count) return null;
 
-  if (!multiSelectMode && !singleMode) return null;
-
-  const file = singleMode ? mainSection.file : null;
-  const folder = singleMode ? mainSection.folder : null;
-  const count = singleMode ? 1 : multiSelectCount;
-  const canMove = !isTrash && !isMedia;
-
-  const clear = () => {
-    if (multiSelectMode) closeMultiSelect();
-    else
-      dispatch(setMainSelect({ type: "", id: "", file: null, folder: null }));
-  };
-
-  const download = singleMode
-    ? () => actions.downloadItem(file, folder)
-    : multi.downloadItems;
-  const move = singleMode
-    ? () => actions.openMoveItemModal(file, folder)
-    : multi.moveItems;
-  const trash = singleMode
-    ? () => actions.trashItem(file, folder)
-    : multi.trashItems;
-  const restore = singleMode
-    ? () => actions.restoreItem(file, folder)
-    : multi.restoreItems;
-  const remove = singleMode
-    ? () => actions.deleteItem(file, folder)
-    : multi.deleteItems;
-
-  const showOverflow = singleMode && !isTrash && (!isMedia || !popupOpen);
+  const single = count === 1;
+  const file = single ? mainSection.file : null;
+  const folder = single ? mainSection.folder : null;
+  const canMove = !isTrash;
+  const showOverflow = single && !isTrash;
 
   return (
     <div
@@ -93,34 +60,50 @@ const MultiSelectBar: React.FC = () => {
       role="toolbar"
       aria-label="Selection actions"
     >
-      <IconButton icon="close" label="Clear selection" onClick={clear} />
+      <IconButton
+        icon="close"
+        label="Clear selection"
+        onClick={multi.clearSelection}
+      />
       <span className="drive-selection-bar__count" aria-live="polite">
         {count} selected
       </span>
       <div className="drive-selection-bar__actions">
         {!isTrash && (
           <>
-            {singleMode && !!file && (
+            {single && !!file && (
               <IconButton
                 icon="share"
                 label="Share"
                 onClick={() => actions.openShareItemModal(file)}
               />
             )}
-            <IconButton icon="download" label="Download" onClick={download} />
+            <IconButton
+              icon="download"
+              label="Download"
+              onClick={multi.downloadItems}
+            />
             {canMove && (
-              <IconButton icon="move" label="Move" onClick={move} />
+              <IconButton icon="move" label="Move" onClick={multi.moveItems} />
             )}
-            <IconButton icon="delete" label="Move to trash" onClick={trash} />
+            <IconButton
+              icon="delete"
+              label="Move to trash"
+              onClick={multi.trashItems}
+            />
           </>
         )}
         {isTrash && (
           <>
-            <IconButton icon="restore" label="Restore" onClick={restore} />
+            <IconButton
+              icon="restore"
+              label="Restore from trash"
+              onClick={multi.restoreItems}
+            />
             <IconButton
               icon="delete-forever"
               label="Delete forever"
-              onClick={remove}
+              onClick={multi.deleteItems}
             />
           </>
         )}
@@ -138,23 +121,21 @@ const MultiSelectBar: React.FC = () => {
               {...moreMenu.props}
               placement="bottom-end"
               aria-label="More actions"
+              sheet="touch"
+              sheetTitle={file?.filename || folder?.name}
             >
-              {!isMedia && (
-                <MenuItem
-                  icon="rename"
-                  onSelect={() => actions.renameItem(file, folder)}
-                >
-                  Rename
-                </MenuItem>
-              )}
-              {!popupOpen && (
-                <MenuItem
-                  icon="select-all"
-                  onSelect={() => actions.selectItemMultiSelect(file, folder)}
-                >
-                  Multi-select
-                </MenuItem>
-              )}
+              <MenuItem
+                icon="rename"
+                onSelect={() => actions.renameItem(file, folder)}
+              >
+                Rename
+              </MenuItem>
+              <MenuItem
+                icon="info"
+                onSelect={() => dispatch(setDetailsOpen(true))}
+              >
+                {folder ? "Folder information" : "File information"}
+              </MenuItem>
             </Menu>
           </>
         )}

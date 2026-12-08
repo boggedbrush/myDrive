@@ -27,7 +27,7 @@ const NavItem = ({ icon, label, active, onClick, className }: NavItemProps) => (
     className={classNames(
       "drive-nav-item",
       { "drive-nav-item--active": active },
-      className
+      className,
     )}
   >
     <button
@@ -93,7 +93,7 @@ const LeftSection = ({
       addNavigationMap({
         url: window.location.pathname,
         scrollTop: scrollDivRef.current?.scrollTop || 0,
-      })
+      }),
     );
     navigate(path);
   };
@@ -256,16 +256,18 @@ const LeftSection = ({
         </nav>
       </aside>
 
-      <button
-        type="button"
-        className="drive-fab"
-        aria-label="New"
-        aria-haspopup="menu"
-        aria-expanded={!!newMenuAnchor}
-        onClick={openNewMenu}
-      >
-        <Icon name="add" size={28} />
-      </button>
+      {!isTrash && !isSettings && !leftSectionOpen && (
+        <button
+          type="button"
+          className="drive-fab"
+          aria-label="New"
+          aria-haspopup="menu"
+          aria-expanded={!!newMenuAnchor}
+          onClick={openNewMenu}
+        >
+          <Icon name="add" size={28} />
+        </button>
+      )}
 
       <AddNewDropdown
         isDropdownOpen={!!newMenuAnchor}

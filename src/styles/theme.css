@@ -1,6 +1,5 @@
 /*
  * myDrive design tokens + Tailwind CSS v4 entry point.
- * Owner: foundation (do not edit from screen work; ask for new tokens instead).
  *
  * Single source of truth for colour, elevation, shape, type, state layers and
  * motion. Everything is a CSS custom property, so it can be used from:
@@ -126,13 +125,6 @@
   --color-brand-1: #5b4ee8;
   --color-brand-2: #18b7c9;
 
-  /* Legacy colour names kept for components not yet restyled */
-  --color-white-hover: #f6f5fd;
-  --color-gray-primary: #637381;
-  --color-gray-secondary: #e8eef2;
-  --color-gray-third: #ebe9f9;
-  --color-light-primary: rgba(60, 133, 238, 0.4);
-
   /* Elevation (M3 levels 1-5) */
   --shadow-elevation-1: 0 1px 2px 0 rgb(0 0 0 / 0.3),
     0 1px 3px 1px rgb(0 0 0 / 0.15);
@@ -238,12 +230,15 @@
   --motion-duration-long1: 450ms;
   --motion-duration-long2: 500ms;
 
-  /* Stacking */
+  /* Stacking. Dialogs and full-screen overlays share one layer; a dialog
+     opened on top of another is portalled later in the DOM, so it wins.
+     Menus and tooltips sit above dialogs so they work inside them, and
+     snackbars above everything. */
   --z-header: 30;
   --z-fab: 40;
   --z-drawer: 60;
-  --z-menu: 1000;
-  --z-dialog: 1100;
+  --z-dialog: 1000;
+  --z-menu: 1100;
   --z-tooltip: 1200;
   --z-snackbar: 1300;
 }

@@ -3,8 +3,8 @@ import { createFolderAPI } from "../../api/foldersAPI";
 import { showCreateFolderPopup } from "../../popups/folder";
 import React, { RefObject, useEffect, useRef, useState } from "react";
 import { useUploader } from "../../hooks/files";
-import Swal from "sweetalert2";
-import { useFolders } from "../../hooks/folders";
+import { useInvalidateDrive } from "../../hooks/itemMutations";
+import { showSnackbar } from "../ui";
 import { Menu, MenuDivider, MenuItem } from "../ui/Menu";
 import { Placement } from "../ui/utils/position";
 
@@ -34,7 +34,7 @@ const AddNewDropdown: React.FC<AddNewDropdownProps> = ({
   initialFocus = "menu",
 }) => {
   const params = useParams();
-  const { refetch: refetchFolders } = useFolders(false);
+  const invalidate = useInvalidateDrive();
   const [supportsWebkitDirectory, setSupportsWebkitDirectory] = useState(false);
   const uploadRef: RefObject<HTMLInputElement | null> = useRef(null);
   const uploadFolderRef: RefObject<HTMLInputElement | null> = useRef(null);
@@ -48,8 +48,13 @@ const AddNewDropdown: React.FC<AddNewDropdownProps> = ({
       return;
     }
 
-    await createFolderAPI(folderName, params.id);
-    refetchFolders();
+    try {
+      await createFolderAPI(folderName, params.id);
+    } catch (e) {
+      console.log("Error creating folder", e);
+      showSnackbar("Couldn\u2019t create the folder. Try again.");
+    }
+    invalidate();
   };
 
   const handleUpload = (e: React.FormEvent<HTMLInputElement>) => {
@@ -57,12 +62,15 @@ const AddNewDropdown: React.FC<AddNewDropdownProps> = ({
     closeDropdown();
 
     const files = uploadRef.current?.files;
-    if (!files) return;
+    if (!files || !files.length) return;
 
-    uploadFiles(files);
+    const list = Array.from(files);
+    // Clear the input so picking the same file again still fires onChange.
+    e.currentTarget.value = "";
+    uploadFiles(list);
   };
 
-  const checkForWebkitDirectory = (items: FileList) => {
+  const checkForWebkitDirectory = (items: FileList | File[]) => {
     for (let i = 0; i < items.length; i++) {
       if (!items[i].webkitRelativePath) {
         return false;
@@ -77,22 +85,22 @@ const AddNewDropdown: React.FC<AddNewDropdownProps> = ({
 
     const items = uploadFolderRef.current?.files;
 
+    const input = e.currentTarget;
     if (!items || !items.length) {
-      Swal.fire({
-        title: "No items selected",
-        icon: "error",
-        confirmButtonColor: "#3085d6",
-        confirmButtonText: "Okay",
-      });
+      showSnackbar("That folder is empty, so there is nothing to upload");
+      input.value = "";
       return;
     }
 
     const hasWebkitDirectory = checkForWebkitDirectory(items);
 
+    const list = Array.from(items);
+    // Clear the input so picking the same folder again still fires onChange.
+    input.value = "";
     if (!hasWebkitDirectory) {
-      uploadFiles(items);
+      uploadFiles(list);
     } else {
-      uploadFolder(items);
+      uploadFolder(list);
     }
   };
 
@@ -144,6 +152,8 @@ const AddNewDropdown: React.FC<AddNewDropdownProps> = ({
         minWidth={280}
         aria-label="New"
         id="add-new-dropdown"
+        sheet="touch"
+        sheetTitle="Create new"
       >
         <MenuItem icon="new-folder" onSelect={createFolder}>
           New folder

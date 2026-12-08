@@ -8,31 +8,22 @@ import {
 } from "react";
 import classNames from "classnames";
 import { useAppDispatch, useAppSelector } from "../../hooks/store";
-import { deleteVideoTokenAPI, getVideoTokenAPI } from "../../api/filesAPI";
+import {
+  deleteVideoTokenAPI,
+  downloadFileAPI,
+  getVideoTokenAPI,
+} from "../../api/filesAPI";
 import {
   resetPopupSelect,
   setMainSelect,
   setPopupSelect,
 } from "../../reducers/selected";
 import { useFiles, useQuickFiles } from "../../hooks/files";
-import { useActions } from "../../hooks/actions";
 import { FileInterface } from "../../types/file";
 import getBackendURL from "../../utils/getBackendURL";
-import formatStorageSize from "../../utils/formatStorageSize";
-import {
-  Button,
-  CircularProgress,
-  FILE_KIND_LABELS,
-  FileTypeIcon,
-  getFileKind,
-  Icon,
-  IconButton,
-  Menu,
-  MenuDivider,
-  MenuItem,
-  useMenu,
-} from "../ui";
-import { ViewerIcon } from "./ViewerIcons";
+import { Button, CircularProgress, Icon, IconButton } from "../ui";
+import PreviewOverlay, { useIsMobile } from "../PreviewOverlay/PreviewOverlay";
+import { overlayCovered } from "../../utils/overlay";
 
 interface PhotoViewerPopupProps {
   file: FileInterface;
@@ -44,23 +35,6 @@ const SWIPE_DISTANCE = 60;
 
 const isMediaFile = (f: FileInterface) =>
   f.metadata.hasThumbnail || f.metadata.isVideo;
-
-const useIsMobile = () => {
-  const query = "(max-width: 1099.98px)";
-  const [mobile, setMobile] = useState(
-    () => typeof window !== "undefined" && window.matchMedia(query).matches
-  );
-  useEffect(() => {
-    const mql = window.matchMedia(query);
-    const handler = () => setMobile(mql.matches);
-    mql.addEventListener("change", handler);
-    return () => mql.removeEventListener("change", handler);
-  }, []);
-  return mobile;
-};
-
-const FOCUSABLE =
-  'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 const PhotoViewerPopup: React.FC<PhotoViewerPopupProps> = memo((props) => {
   const { file } = props;
@@ -78,7 +52,6 @@ const PhotoViewerPopup: React.FC<PhotoViewerPopupProps> = memo((props) => {
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
 
-  const rootRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const lastVideoEl = useRef<HTMLVideoElement | null>(null);
@@ -99,11 +72,6 @@ const PhotoViewerPopup: React.FC<PhotoViewerPopupProps> = memo((props) => {
   const { data: files, fetchNextPage, hasNextPage } = useFiles(false);
   const dispatch = useAppDispatch();
   const isMobile = useIsMobile();
-  const moreMenu = useMenu();
-  const moreMenuOpenRef = useRef(false);
-  moreMenuOpenRef.current = moreMenu.open;
-  const { renameItem, trashItem, openMoveItemModal, openShareItemModal, downloadItem } =
-    useActions({ quickItemMode: type === "quick-item" });
 
   // ---- Previous / next --------------------------------------------------
 
@@ -202,45 +170,6 @@ const PhotoViewerPopup: React.FC<PhotoViewerPopupProps> = memo((props) => {
       setVideo("");
     };
   }, [isVideo, getVideo]);
-
-  useEffect(() => {
-    const handleBack = () => closePhotoViewer();
-    window.addEventListener("popstate", handleBack);
-    return () => window.removeEventListener("popstate", handleBack);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // ---- Focus trap / restore ---------------------------------------------
-
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    const frame = requestAnimationFrame(() => rootRef.current?.focus());
-    return () => {
-      cancelAnimationFrame(frame);
-      previous?.focus?.({ preventScroll: true });
-    };
-  }, []);
-
-  const onRootKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== "Tab" || !rootRef.current) return;
-    const nodes = Array.from(
-      rootRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)
-    ).filter((n) => n.offsetParent !== null);
-    if (!nodes.length) {
-      e.preventDefault();
-      return;
-    }
-    const first = nodes[0];
-    const last = nodes[nodes.length - 1];
-    const active = document.activeElement;
-    if (e.shiftKey && (active === first || active === rootRef.current)) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && active === last) {
-      e.preventDefault();
-      first.focus();
-    }
-  };
 
   // ---- Zoom and pan -----------------------------------------------------
 
@@ -417,23 +346,13 @@ const PhotoViewerPopup: React.FC<PhotoViewerPopupProps> = memo((props) => {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || moreMenuOpenRef.current) return;
+      if (e.defaultPrevented || overlayCovered()) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) return;
-      // Another dialog (rename, share, move) sits on top: leave keys to it.
-      if (
-        document.querySelector(".ui-dialog-scrim") ||
-        (e.key === "Escape" && document.querySelector('[role="menu"]'))
-      ) {
-        return;
-      }
       const h = keyHandlers.current;
       // The native video player owns arrows / space while it has focus.
       const inVideo = el?.tagName === "VIDEO";
       switch (e.key) {
-        case "Escape":
-          h.close();
-          break;
         case "ArrowLeft":
           if (inVideo) return;
           h.prev();
@@ -464,180 +383,14 @@ const PhotoViewerPopup: React.FC<PhotoViewerPopupProps> = memo((props) => {
 
   // ---- Render -----------------------------------------------------------
 
-  const download = () => downloadItem(file);
-  const uploaded = new Date(file.uploadDate);
-  const uploadedLabel = isNaN(uploaded.getTime())
-    ? ""
-    : uploaded.toLocaleDateString(undefined, {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-      });
+  const download = () => downloadFileAPI(file._id);
   const showError = isVideo ? videoError : imageError;
   const showSpinner = isVideo
-    ? isVideoLoading && !videoError
+    ? (isVideoLoading || !video) && !videoError
     : isImageLoading && !imageError;
 
-  return (
-    <div
-      ref={rootRef}
-      id="outer-wrapper"
-      className="media-viewer"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Preview of ${file.filename}`}
-      tabIndex={-1}
-      onKeyDown={onRootKeyDown}
-    >
-      <header className="media-viewer__bar">
-        <IconButton
-          icon="arrow-back"
-          label="Close"
-          className="media-viewer__btn"
-          onClick={closePhotoViewer}
-          tooltipPlacement="bottom"
-        />
-        <FileTypeIcon
-          filename={file.filename}
-          kind={isVideo ? "video" : "image"}
-          size={24}
-          className="media-viewer__type"
-        />
-        <h2 className="media-viewer__title" title={file.filename}>
-          {file.filename}
-        </h2>
-        <div className="media-viewer__actions">
-          {!isMobile && (
-            <>
-              <IconButton
-                icon="download"
-                label="Download"
-                className="media-viewer__btn"
-                onClick={download}
-              />
-              <IconButton
-                icon="share"
-                label="Share"
-                className="media-viewer__btn"
-                onClick={() => openShareItemModal(file)}
-              />
-              <IconButton
-                icon="info"
-                label="Details"
-                className="media-viewer__btn"
-                selected={detailsOpen}
-                aria-pressed={detailsOpen}
-                onClick={() => setDetailsOpen((v) => !v)}
-              />
-            </>
-          )}
-          <IconButton
-            ref={moreMenu.anchorRef}
-            icon="more-vert"
-            label="More actions"
-            className="media-viewer__btn"
-            aria-haspopup="menu"
-            aria-expanded={moreMenu.open}
-            onClick={moreMenu.toggle}
-          />
-        </div>
-      </header>
-
-      <Menu
-        {...moreMenu.props}
-        placement="bottom-end"
-        className="media-viewer__menu"
-        aria-label="More actions"
-      >
-        {isMobile && (
-          <>
-            <MenuItem icon="download" onSelect={download}>
-              Download
-            </MenuItem>
-            <MenuItem icon="share" onSelect={() => openShareItemModal(file)}>
-              Share
-            </MenuItem>
-            <MenuItem icon="info" onSelect={() => setDetailsOpen((v) => !v)}>
-              Details
-            </MenuItem>
-            <MenuDivider />
-          </>
-        )}
-        <MenuItem icon="rename" onSelect={() => renameItem(file)}>
-          Rename
-        </MenuItem>
-        <MenuItem icon="move" onSelect={() => openMoveItemModal(file)}>
-          Move
-        </MenuItem>
-        <MenuDivider />
-        <MenuItem icon="delete" onSelect={() => trashItem(file)}>
-          Move to trash
-        </MenuItem>
-      </Menu>
-
-      <div
-        ref={stageRef}
-        className={classNames("media-viewer__stage", {
-          "media-viewer__stage--details": detailsOpen && !isMobile,
-          "media-viewer__stage--zoomed": scale > 1,
-          "media-viewer__stage--dragging": dragging,
-        })}
-        onClick={onStageClick}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
-      >
-        {showSpinner && (
-          <div className="media-viewer__spinner" role="status">
-            <CircularProgress size={48} aria-label="Loading preview" />
-          </div>
-        )}
-
-        {!isVideo && !imageError && (
-          <img
-            ref={imgRef}
-            src={thumbnailURL}
-            alt={file.filename}
-            draggable={false}
-            className={classNames("media-viewer__image", {
-              "media-viewer__image--loading": isImageLoading,
-            })}
-            style={{
-              transform: `translate3d(${pos.x}px, ${pos.y}px, 0) scale(${scale})`,
-            }}
-            onLoad={() => setIsImageLoading(false)}
-            onError={() => {
-              setIsImageLoading(false);
-              setImageError(true);
-            }}
-            onDoubleClick={onImageDoubleClick}
-          />
-        )}
-
-        {isVideo && !isVideoLoading && !videoError && (
-          <video
-            ref={setVideoEl}
-            src={video}
-            className="media-viewer__video"
-            controls
-            autoPlay
-            onError={() => setVideoError(true)}
-          />
-        )}
-
-        {showError && (
-          <div className="media-viewer__error" role="alert">
-            <ViewerIcon name="broken-image" size={48} />
-            <p className="media-viewer__error-title">Couldn&apos;t preview file</p>
-            <p className="media-viewer__error-text">{file.filename}</p>
-            <Button variant="filled" icon="download" onClick={download}>
-              Download
-            </Button>
-          </div>
-        )}
-      </div>
-
+  const overlay = (
+    <>
       {showPrev && (
         <div className="media-viewer__nav media-viewer__nav--prev">
           <button
@@ -672,63 +425,104 @@ const PhotoViewerPopup: React.FC<PhotoViewerPopupProps> = memo((props) => {
           aria-label="Zoom"
         >
           <IconButton
+            icon="zoom-out"
             label="Zoom out"
             size="sm"
             className="media-viewer__btn"
             disabled={scale <= MIN_SCALE}
             onClick={zoomOut}
-          >
-            <ViewerIcon name="zoom-out" size={20} />
-          </IconButton>
+          />
           <IconButton
+            icon="fit-screen"
             label="Fit to screen"
             size="sm"
             className="media-viewer__btn"
             disabled={scale === 1}
             onClick={resetZoom}
-          >
-            <ViewerIcon name="fit-screen" size={20} />
-          </IconButton>
+          />
           <IconButton
+            icon="zoom-in"
             label="Zoom in"
             size="sm"
             className="media-viewer__btn"
             disabled={scale >= MAX_SCALE}
             onClick={zoomIn}
-          >
-            <ViewerIcon name="zoom-in" size={20} />
-          </IconButton>
+          />
+        </div>
+      )}
+    </>
+  );
+
+  return (
+    <PreviewOverlay
+      file={file}
+      quickItem={type === "quick-item"}
+      onClose={closePhotoViewer}
+      detailsOpen={detailsOpen}
+      onDetailsOpenChange={setDetailsOpen}
+      stageRef={stageRef}
+      stageClassName={classNames({
+        "media-viewer__stage--zoomed": scale > 1,
+        "media-viewer__stage--dragging": dragging,
+      })}
+      stageProps={{
+        onClick: onStageClick,
+        onPointerDown,
+        onPointerMove,
+        onPointerUp,
+        onPointerCancel: onPointerUp,
+      }}
+      overlay={overlay}
+    >
+      {showSpinner && (
+        <div className="media-viewer__spinner" role="status">
+          <CircularProgress size={48} aria-label="Loading preview" />
         </div>
       )}
 
-      {detailsOpen && (
-        <aside className="media-viewer__details" aria-label="Details">
-          <div className="media-viewer__details-head">
-            <h3>Details</h3>
-            <IconButton
-              icon="close"
-              label="Close details"
-              size="sm"
-              onClick={() => setDetailsOpen(false)}
-            />
-          </div>
-          <dl>
-            <dt>Name</dt>
-            <dd>{file.filename}</dd>
-            <dt>Type</dt>
-            <dd>{FILE_KIND_LABELS[getFileKind(file.filename)]}</dd>
-            <dt>Size</dt>
-            <dd>{formatStorageSize(file.length)}</dd>
-            {uploadedLabel && (
-              <>
-                <dt>Uploaded</dt>
-                <dd>{uploadedLabel}</dd>
-              </>
-            )}
-          </dl>
-        </aside>
+      {!isVideo && !imageError && (
+        <img
+          ref={imgRef}
+          src={thumbnailURL}
+          alt={file.filename}
+          draggable={false}
+          className={classNames("media-viewer__image", {
+            "media-viewer__image--loading": isImageLoading,
+          })}
+          style={{
+            transform: `translate3d(${pos.x}px, ${pos.y}px, 0) scale(${scale})`,
+          }}
+          onLoad={() => setIsImageLoading(false)}
+          onError={() => {
+            setIsImageLoading(false);
+            setImageError(true);
+          }}
+          onDoubleClick={onImageDoubleClick}
+        />
       )}
-    </div>
+
+      {isVideo && video && !isVideoLoading && !videoError && (
+        <video
+          ref={setVideoEl}
+          src={video}
+          className="media-viewer__video"
+          controls
+          autoPlay
+          onError={() => setVideoError(true)}
+        />
+      )}
+
+      {showError && (
+        <div className="media-viewer__card" role="alert">
+          <Icon name="broken-image" size={64} />
+          <h2 className="media-viewer__card-title">Couldn&apos;t preview file</h2>
+          <p className="media-viewer__card-meta">{file.filename}</p>
+          <Button variant="filled" icon="download" onClick={download}>
+            Download
+          </Button>
+        </div>
+      )}
+    </PreviewOverlay>
   );
 });
 

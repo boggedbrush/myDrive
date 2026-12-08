@@ -86,7 +86,7 @@ const HomeArt = () => (
 );
 
 const EMPTY_COPY: Record<EmptyKind, { title: string; body: string }> = {
-  folder: { title: "Drop files here", body: "or use the “New” button." },
+  folder: { title: "This folder is empty", body: "Drag files here or use the “New” button to add files." },
   "my-drive": {
     title: "A place for all of your files",
     body: "Drag your files and folders here or use the “New” button to upload.",
@@ -162,6 +162,22 @@ export const BrowserError = ({ onRetry }: { onRetry: () => void }) => (
     </p>
     <Button variant="tonal" icon="refresh" onClick={onRetry}>
       Try again
+    </Button>
+  </div>
+);
+
+/** A folder route whose folder does not exist (deleted, or a bad link). */
+export const BrowserNotFound = ({ onBack }: { onBack: () => void }) => (
+  <div className="browser-empty browser-empty--error" role="alert">
+    <span className="browser-empty__error-icon">
+      <Icon name="error" size={40} />
+    </span>
+    <h2 className="browser-empty__title">This folder isn&rsquo;t available</h2>
+    <p className="browser-empty__body">
+      It may have been deleted, or the link may be wrong.
+    </p>
+    <Button variant="tonal" onClick={onBack}>
+      Go to My Drive
     </Button>
   </div>
 );

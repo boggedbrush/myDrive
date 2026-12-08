@@ -87,6 +87,13 @@ const ICONS = {
   play: "play_arrow",
   refresh: "refresh",
   "select-all": "select_all",
+  "visibility-off": "visibility_off",
+  "more-horiz": "more_horiz",
+  timer: "timer",
+  "zoom-in": "zoom_in",
+  "zoom-out": "zoom_out",
+  "fit-screen": "fit_screen",
+  "broken-image": "broken_image",
   // File types
   folder: "folder",
   "folder-open": "folder_open",

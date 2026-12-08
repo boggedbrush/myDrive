@@ -1,29 +1,8 @@
 // =============================================================================
 // App shell: header, search, sidebar / drawer, New button + FAB, content frame,
-// details frame, legacy variable aliases. Owner: foundation.
+// details frame.
 // =============================================================================
 @use "./mixins" as *;
-
-// -----------------------------------------------------------------------------
-// Legacy variable aliases. Older drive-* rules in the partials use these; they
-// now follow the light/dark tokens. Prefer the tokens in new code.
-// -----------------------------------------------------------------------------
-:root {
-  --drive-chrome: var(--color-background);
-  --drive-surface: var(--color-surface);
-  --drive-search: var(--color-search);
-  --drive-card: var(--color-surface-container-low);
-  --drive-card-hover: var(--color-surface-container);
-  --drive-border: var(--color-outline-variant);
-  --drive-border-soft: var(--color-divider);
-  --drive-text: var(--color-on-surface);
-  --drive-muted: var(--color-on-surface-variant);
-  --drive-subtle: var(--color-on-surface-muted);
-  --drive-accent: var(--color-primary);
-  --drive-accent-soft: var(--color-on-secondary-container);
-  --drive-selected: var(--color-secondary-container);
-  --drive-focus: var(--color-focus-ring);
-}
 
 // =============================================================================
 // App shell
@@ -583,14 +562,6 @@
   list-style: none;
 }
 
-.drive-nav-tree__empty {
-  height: 28px;
-  padding-left: calc(68px + var(--depth) * 16px);
-  color: var(--color-on-surface-muted);
-  font: var(--type-body-small);
-  line-height: 28px;
-}
-
 // Storage meter
 .drive-storage-meter {
   padding: 8px 16px 0 32px;
@@ -663,8 +634,26 @@
     width: var(--details-width);
   }
 
+  // Below the desktop breakpoint the panel opens as a full-screen page.
   @include mobile {
     display: none;
+
+    &--open {
+      position: fixed;
+      z-index: var(--z-dialog);
+      inset: 0;
+      display: flex;
+      width: 100%;
+      background: var(--color-surface);
+      transition: none;
+
+      .drive-details-frame__panel {
+        width: 100%;
+        min-width: 0;
+        margin: 0;
+        border-radius: 0;
+      }
+    }
   }
 }
 
@@ -681,32 +670,3 @@
   @include thin-scrollbar;
 }
 
-// Full-page loading state
-.homepage__spinner__wrapper {
-  position: fixed;
-  display: flex;
-  width: 100vw;
-  height: 100dvh;
-  align-items: center;
-  justify-content: center;
-}
-
-// Legacy spinner classes (now rendered by CircularProgress); kept for any
-// markup that still uses them directly.
-.spinner,
-.spinner-small {
-  border: 3px solid var(--color-divider);
-  border-top-color: var(--color-primary);
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-}
-
-.spinner {
-  width: 48px;
-  height: 48px;
-}
-
-.spinner-small {
-  width: 20px;
-  height: 20px;
-}

@@ -1,14 +1,15 @@
-import bytes from "bytes";
+import formatStorageSize from "../../utils/formatStorageSize";
 import dayjs from "dayjs";
 import { memo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { useAppDispatch, useAppSelector } from "../../hooks/store";
 import {
-  resetSelected,
+  setDetailsOpen,
   setPopupSelect,
   setShareModal,
 } from "../../reducers/selected";
+import { useFolder } from "../../hooks/folders";
 import { getFolderInfoAPI } from "../../api/foldersAPI";
 import getBackendURL from "../../utils/getBackendURL";
 import { useUtils } from "../../hooks/utils";
@@ -77,26 +78,89 @@ const LocationChip = ({
   );
 };
 
+const pageTitle = (utils: ReturnType<typeof useUtils>) =>
+  utils.isHome
+    ? "Home"
+    : utils.isMyDrive
+    ? "My Drive"
+    : utils.isRecent
+    ? "Recent"
+    : utils.isStorage
+    ? "Storage"
+    : utils.isMedia
+    ? "Media"
+    : utils.isTrash
+    ? "Trash"
+    : utils.isSearch
+    ? "Search results"
+    : "My Drive";
+
+/**
+ * Details panel. Shows the primary selected item; with several selected, a
+ * count; with nothing selected, the folder being viewed (Drive behaviour), or
+ * a hint on pages that are not a folder.
+ */
 const RightSection = memo(() => {
   const selectedItem = useAppSelector((state) => state.selected.mainSection);
+  const selectedCount = useAppSelector(
+    (state) => state.selected.multiSelectCount
+  );
+  const detailsOpen = useAppSelector((state) => state.selected.detailsOpen);
   const dispatch = useAppDispatch();
-  const { isTrash } = useUtils();
+  const utils = useUtils();
+  const { isTrash } = utils;
+  const { pathname } = useLocation();
+  const isFolderRoute =
+    pathname.includes("/folder/") || pathname.includes("/folder-trash/");
+  const { data: currentFolder } = useFolder(isFolderRoute && detailsOpen);
   const [failedThumb, setFailedThumb] = useState("");
 
-  // Keep showing the last selection while the frame animates closed.
-  const last = useRef<Selection | null>(null);
-  if (selectedItem.id !== "" && (selectedItem.file || selectedItem.folder)) {
-    last.current = { file: selectedItem.file, folder: selectedItem.folder };
+  let subject: Selection | null = null;
+  if (selectedCount === 1 && (selectedItem.file || selectedItem.folder)) {
+    subject = { file: selectedItem.file, folder: selectedItem.folder };
+  } else if (selectedCount === 0 && isFolderRoute && currentFolder) {
+    subject = { file: null, folder: currentFolder };
   }
-  const current = last.current;
 
-  const reset = () => dispatch(resetSelected());
+  // Keep showing the last content while the frame animates closed.
+  const last = useRef<{ subject: Selection | null; count: number }>({
+    subject: null,
+    count: 0,
+  });
+  if (detailsOpen) last.current = { subject, count: selectedCount };
+  const current = last.current.subject;
+  const count = last.current.count;
+
+  const close = () => dispatch(setDetailsOpen(false));
 
   if (!current) {
+    const multiple = count > 1;
     return (
-      <div className="drive-details-panel drive-details-panel--empty">
-        <Icon name="info" size={48} />
-        <p>Select an item to see the details</p>
+      <div className="drive-details-panel">
+        <header className="drive-details__header">
+          {multiple ? (
+            <Icon name="select-all" size={24} />
+          ) : (
+            <FileTypeIcon kind="folder" size={24} />
+          )}
+          <h2 className="drive-details__title">
+            {multiple ? `${count} items selected` : pageTitle(utils)}
+          </h2>
+          <IconButton
+            icon="close"
+            label="Close details"
+            onClick={close}
+            size="sm"
+          />
+        </header>
+        <div className="drive-details-panel--empty">
+          <Icon name={multiple ? "select-all" : "info"} size={48} />
+          <p>
+            {multiple
+              ? "Select a single item to see its details"
+              : "Select an item to see the details"}
+          </p>
+        </div>
       </div>
     );
   }
@@ -140,7 +204,7 @@ const RightSection = memo(() => {
         <IconButton
           icon="close"
           label="Close details"
-          onClick={reset}
+          onClick={close}
           size="sm"
         />
       </header>
@@ -193,7 +257,7 @@ const RightSection = memo(() => {
           </h3>
           <dl className="drive-details__list">
             <Row label="Type">{typeLabel}</Row>
-            {file && <Row label="Size">{bytes(file.length)}</Row>}
+            {file && <Row label="Size">{formatStorageSize(file.length)}</Row>}
             <Row label="Location">
               <LocationChip parentId={parentId} isTrash={isTrash} />
             </Row>

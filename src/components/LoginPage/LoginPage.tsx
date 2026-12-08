@@ -8,10 +8,9 @@ import {
 import { useLocation, useNavigate } from "react-router";
 import { setUser } from "../../reducers/user";
 import { useAppDispatch } from "../../hooks/store";
-import { toast } from "react-toastify";
 import { AxiosError } from "axios";
 import isEmail from "validator/es/lib/isEmail";
-import { Button, CircularProgress, Icon, SnackbarContainer, TextField } from "../ui";
+import { Button, CircularProgress, Icon, SnackbarContainer, TextField, showSnackbar } from "../ui";
 import { AuthCard, PasswordField } from "./AuthCard";
 
 const LoginPage = () => {
@@ -40,7 +39,7 @@ const LoginPage = () => {
     } catch {
       setAttemptingLogin(false);
       if (window.localStorage.getItem("hasPreviouslyLoggedIn")) {
-        setError("Login Expired");
+        setError("Your session expired. Sign in again.");
         window.localStorage.removeItem("hasPreviouslyLoggedIn");
       }
     }
@@ -61,7 +60,7 @@ const LoginPage = () => {
       ) {
         setError("Incorrect email or password");
       } else {
-        setError("Login Error");
+        setError("Couldn\u2019t sign in. Try again.");
       }
       console.log("Login Error", e);
       setLoadingLogin(false);
@@ -75,7 +74,7 @@ const LoginPage = () => {
       window.localStorage.setItem("hasPreviouslyLoggedIn", "true");
 
       if (createAccountResponse.emailSent) {
-        toast.success("Email Verification Sent");
+        showSnackbar("Verification email sent");
       }
 
       dispatch(setUser(createAccountResponse.user));
@@ -83,11 +82,11 @@ const LoginPage = () => {
       setLoadingLogin(false);
     } catch (e) {
       if (e instanceof AxiosError && e.response?.status === 409) {
-        setError("Email Already Exists");
+        setError("An account with this email already exists");
       } else if (e instanceof AxiosError && e.response?.status === 400) {
-        setError("Validation Error");
+        setError("Check the email address and password, then try again");
       } else {
-        setError("Create Account Error");
+        setError("Couldn\u2019t create the account. Try again.");
       }
       console.log("Create Account Error", e);
       setLoadingLogin(false);
@@ -98,7 +97,7 @@ const LoginPage = () => {
     try {
       const currentDate = Date.now();
       if (currentDate - lastSentPassowordReset.current < 1000 * 60 * 1) {
-        toast.warning("Please wait 1 minute before resending");
+        showSnackbar("Wait a minute before sending another email");
         return;
       }
 
@@ -106,22 +105,19 @@ const LoginPage = () => {
 
       setLoadingLogin(true);
 
-      await toast.promise(sendPasswordResetAPI(email), {
-        pending: "Sending password reset...",
-        success: "Password Reset Sent",
-        error: "Error Sending Password Reset",
-      });
+      await sendPasswordResetAPI(email);
+      showSnackbar("Password reset email sent");
 
       setLoadingLogin(false);
     } catch (e) {
       console.log("Create Account Error", e);
       setLoadingLogin(false);
       if (e instanceof AxiosError && e.response?.status === 404) {
-        setError("Email does not exist");
+        setError("No account uses this email address");
       } else if (e instanceof AxiosError && e.response?.status === 403) {
-        setError("Email Verification Not Enabled");
+        setError("Password reset by email is not set up on this server");
       } else {
-        setError("Create Account Failed");
+        setError("Couldn\u2019t send the reset email. Try again.");
       }
     }
   };
@@ -197,6 +193,8 @@ const LoginPage = () => {
     } else {
       setAttemptingLogin(false);
     }
+    // Mount only: try the saved session once when the sign-in page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const switchMode = (next: "login" | "create" | "reset") => {

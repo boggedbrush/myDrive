@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import Swal from "sweetalert2";
-import { toast } from "react-toastify";
+import { showSnackbar } from "../ui/Snackbar";
 import SearchBar from "../SearchBar/SearchBar";
 import { useAppDispatch, useAppSelector } from "../../hooks/store";
 import { closeDrawer, openDrawer } from "../../reducers/leftSection";
@@ -41,32 +40,17 @@ const Header = () => {
     dispatch(drawerOpen ? closeDrawer() : openDrawer());
   };
 
-  // Same flow as SettingsAccountSection's "Sign out".
+  // Signs out at once, like Drive's account menu (Settings has the same action).
   const logoutClick = async () => {
     try {
-      const result = await Swal.fire({
-        title: "Logout?",
-        icon: "info",
-        showCancelButton: true,
-        confirmButtonColor: "#3085d6",
-        cancelButtonColor: "#d33",
-        confirmButtonText: "Yes, logout",
-      });
-
-      if (!result.value) return;
-
-      await toast.promise(logoutAPI(), {
-        pending: "Logging out...",
-        success: "Logged out",
-        error: "Error Logging Out",
-      });
-
-      window.localStorage.removeItem("hasPreviouslyLoggedIn");
-
-      navigate("/");
+      await logoutAPI();
     } catch (e) {
       console.log("Error logging out", e);
+      showSnackbar("Couldn\u2019t sign out. Try again.");
+      return;
     }
+    window.localStorage.removeItem("hasPreviouslyLoggedIn");
+    navigate("/");
   };
 
   const themeSubmenu = THEME_OPTIONS.map((option) => (

@@ -9,8 +9,8 @@ import {
 } from "react";
 import { useAppDispatch } from "../../hooks/store";
 import { useSearchSuggestions } from "../../hooks/files";
-import debounce from "lodash/debounce";
-import { useNavigate } from "react-router";
+import debounce from "../../utils/debounce";
+import { useLocation, useNavigate } from "react-router";
 import { useClickOutOfBounds, useUtils } from "../../hooks/utils";
 import SearchBarItem from "../SearchBarItem/SearchBarItem";
 import { FolderInterface } from "../../types/folders";
@@ -31,7 +31,7 @@ const isEditableTarget = (target: EventTarget | null) => {
   return (
     el.isContentEditable ||
     ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) ||
-    !!el.closest("[role='dialog'], .swal2-container")
+    !!el.closest("[role='dialog']")
   );
 };
 
@@ -47,6 +47,13 @@ const SearchBar = memo(() => {
   const { isTrash, isMedia } = useUtils();
   const inputRef = useRef<HTMLInputElement>(null);
   const scopeMenu = useMenu();
+
+  // Show the current query in the box on search routes (also after reload).
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const match = pathname.match(/^\/search(?:-trash|-media)?\/(.+)$/);
+    setSearchText(match ? decodeURIComponent(match[1]) : "");
+  }, [pathname]);
 
   const debouncedSetSearchText = useMemo(
     () => debounce(setDebouncedSearchText, 500),

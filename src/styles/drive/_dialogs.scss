@@ -1,15 +1,9 @@
 // =============================================================================
-// Share, move and file-info dialogs, uploader panel, SweetAlert2 fallback theme
-// Owner: dialogs agent
+// Share and move dialogs, uploader panel, snackbars
 // Confirm / prompt dialogs (src/popups) are rendered by components/DialogHost
 // with the shared Dialog primitive and need no rules of their own.
 // =============================================================================
 @use "../mixins" as *;
-
-// Menus opened from inside a dialog or overlay must sit above it.
-.dialog-menu {
-  z-index: calc(var(--z-dialog) + 10);
-}
 
 // ---- Share dialog -------------------------------------------------------------
 .share-dialog {
@@ -242,100 +236,6 @@
   flex: none;
 }
 
-// ---- No-preview overlay (file information) -------------------------------------
-.file-preview {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-dialog);
-  display: flex;
-  flex-direction: column;
-  background: rgba(0, 0, 0, 0.85);
-  color: #fff;
-  animation: dialogs-fade-in var(--motion-duration-medium1) linear;
-}
-
-@keyframes dialogs-fade-in {
-  from {
-    opacity: 0;
-  }
-}
-
-.file-preview__bar {
-  display: flex;
-  height: 64px;
-  flex: none;
-  align-items: center;
-  gap: 16px;
-  padding: 0 12px;
-  background: linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0));
-}
-
-.file-preview__name {
-  @include truncate;
-  flex: 1;
-  margin: 0;
-  color: #fff;
-  font: var(--type-title-medium);
-}
-
-.file-preview__actions {
-  display: flex;
-  flex: none;
-  gap: 4px;
-}
-
-.file-preview .file-preview__icon-button {
-  color: #fff;
-
-  &::before {
-    background: #fff;
-  }
-}
-
-.file-preview__bar .ui-icon.file-preview__type {
-  flex: none;
-}
-
-.file-preview__stage {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  padding: 16px 16px 64px;
-}
-
-.file-preview__card {
-  display: flex;
-  width: 100%;
-  max-width: 480px;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 40px 24px 32px;
-  border-radius: var(--shape-lg);
-  background: var(--color-dialog);
-  box-shadow: var(--shadow-elevation-3);
-  color: var(--color-on-surface);
-  text-align: center;
-
-  .ui-button {
-    margin-top: 16px;
-  }
-}
-
-.file-preview__title {
-  margin: 16px 0 0;
-  color: var(--color-on-surface);
-  font: var(--type-title-large);
-}
-
-.file-preview__meta {
-  margin: 0;
-  color: var(--color-on-surface-variant);
-  font: var(--type-body-medium);
-}
-
 // ---- Upload panel -------------------------------------------------------------
 .uploader {
   position: fixed;
@@ -489,39 +389,4 @@
   .upload-item__cancel {
     display: inline-flex;
   }
-}
-
-// ---- SweetAlert2 fallback ------------------------------------------------------
-// The app's own confirm / prompt dialogs no longer use SweetAlert2; a few
-// screens outside this area still call it, so keep it on theme.
-.swal2-popup {
-  border-radius: var(--shape-xl);
-  background: var(--color-dialog);
-  box-shadow: var(--shadow-elevation-3);
-  color: var(--color-on-surface);
-  font-family: inherit;
-}
-
-.swal2-title,
-.swal2-html-container {
-  color: var(--color-on-surface);
-}
-
-.swal2-styled.swal2-confirm,
-.swal2-styled.swal2-cancel {
-  height: 40px;
-  padding: 0 24px;
-  border-radius: var(--shape-full);
-  font: var(--type-label-large);
-  box-shadow: none !important;
-}
-
-.swal2-styled.swal2-confirm {
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-}
-
-.swal2-styled.swal2-cancel {
-  background: transparent;
-  color: var(--color-primary);
 }

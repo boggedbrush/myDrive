@@ -1,14 +1,15 @@
+import type { CancelTokenSource } from "axios";
+
 interface MapType {
-  [key: string]: {
-    token: any;
-    cancel: () => {};
-  };
+  [key: string]: CancelTokenSource;
 }
 
 const cancelTokens: MapType = {};
 
-// TODO: Fix any
-export const addFileUploadCancelToken = (id: string, cancelToken: any) => {
+export const addFileUploadCancelToken = (
+  id: string,
+  cancelToken: CancelTokenSource
+) => {
   cancelTokens[id] = cancelToken;
 };
 

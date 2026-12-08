@@ -1,4 +1,4 @@
-import { MouseEventHandler, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 export const useContextMenu = () => {
   const [contextData, setContextData] = useState({
@@ -6,15 +6,19 @@ export const useContextMenu = () => {
     X: 0,
     Y: 0,
   });
-  const lastTouched = useRef(0);
-  const timeoutRef = useRef<any>(null);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const onContextMenu = (e: any) => {
-    if (e) e.stopPropagation();
-    if (e) e.preventDefault();
+  const onContextMenu = (e: {
+    clientX: number;
+    clientY: number;
+    stopPropagation?: () => void;
+    preventDefault?: () => void;
+  }) => {
+    e.stopPropagation?.();
+    e.preventDefault?.();
 
-    let X = e.clientX;
-    let Y = e.clientY;
+    const X = e.clientX;
+    const Y = e.clientY;
 
     setContextData({
       ...contextData,
@@ -33,15 +37,16 @@ export const useContextMenu = () => {
     });
   };
 
-  const onTouchStart = (e: any) => {
+  /** Long press opens the menu; `onOpen` runs just before (e.g. to select the item). */
+  const onTouchStart = (e: React.TouchEvent, onOpen?: () => void) => {
     const touches = e.touches[0];
-    let X = e.clientX || touches.clientX;
-    let Y = e.clientY || touches.clientY;
+    const X = touches.clientX;
+    const Y = touches.clientY;
 
     if (contextData.selected) return;
 
     timeoutRef.current = setTimeout(() => {
-      console.log("timeout");
+      onOpen?.();
       setContextData({
         ...contextData,
         selected: true,

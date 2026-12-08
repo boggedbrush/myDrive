@@ -1,10 +1,9 @@
 import React from "react";
 import { useNavigate, useParams } from "react-router";
-import { toast } from "react-toastify";
 import { useState } from "react";
 import { resetPasswordAPI } from "../../api/userAPI";
 import { AxiosError } from "axios";
-import { Button, Icon, SnackbarContainer } from "../ui";
+import { Button, Icon, SnackbarContainer, showSnackbar } from "../ui";
 import { AuthCard, AuthStatus, PasswordField } from "../LoginPage/AuthCard";
 
 const ResetPasswordPage = () => {
@@ -46,19 +45,17 @@ const ResetPasswordPage = () => {
       e.preventDefault();
       setLoadingLogin(true);
       setError("");
-      await toast.promise(resetPasswordAPI(password, token), {
-        pending: "Resetting password...",
-        success: "Password Reset",
-      });
+      await resetPasswordAPI(password, token);
+      showSnackbar("Password changed");
       setDone(true);
       setTimeout(() => {
         navigate("/");
       }, 1500);
     } catch (e) {
       if (e instanceof AxiosError && e.response?.status === 401) {
-        setError("Invalid token error");
+        setError("This reset link has expired or was already used. Request a new one from the sign-in page.");
       } else {
-        setError("Reset Password Failed");
+        setError("Couldn\u2019t reset the password. Try again.");
       }
       console.log("Reset Password Error", e);
       setLoadingLogin(false);

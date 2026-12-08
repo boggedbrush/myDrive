@@ -55,9 +55,9 @@ export const useBrowserItem = (item: BrowserItem, layout: ItemLayout) => {
 
   const onTouchStartWrapped = useCallback(
     (e: React.TouchEvent) => {
-      onTouchStart(e);
+      onTouchStart(e, () => browser.prepareContextMenu(item.id));
     },
-    [onTouchStart]
+    [onTouchStart, browser, item.id]
   );
 
   const canDrag = !isTrash;

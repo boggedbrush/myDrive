@@ -1,15 +1,18 @@
-import React, { memo, useEffect, useState } from "react";
-import { createPortal } from "react-dom";
+import React, { memo, useEffect } from "react";
 import { useNavigate } from "react-router";
-import classNames from "classnames";
 import { useUtils } from "../../hooks/utils";
 import { useActions } from "../../hooks/actions";
 import { useAppDispatch, useAppSelector } from "../../hooks/store";
-import { setMainSelect, setPopupSelect } from "../../reducers/selected";
+import {
+  setDetailsOpen,
+  setMainSelect,
+  setPopupSelect,
+} from "../../reducers/selected";
+import { toSelectionItem } from "../../hooks/itemMutations";
 import { useMultiSelectActions } from "../MultiSelectBar/useMultiSelectActions";
 import { FileInterface } from "../../types/file";
 import { FolderInterface } from "../../types/folders";
-import { Menu, MenuDivider, MenuItem, MenuLabel } from "../ui";
+import { Menu, MenuDivider, MenuItem } from "../ui";
 
 export interface ContextMenuProps {
   closeContext: () => void;
@@ -35,24 +38,7 @@ type Action =
   | "move"
   | "share"
   | "download"
-  | "details"
-  | "multi-select";
-
-const SHEET_QUERY = "(max-width: 1099.98px)";
-
-/** True below the desktop breakpoint, where the menu becomes a bottom sheet. */
-const useSheetMode = () => {
-  const [sheet, setSheet] = useState(
-    () => typeof window !== "undefined" && window.matchMedia(SHEET_QUERY).matches
-  );
-  useEffect(() => {
-    const query = window.matchMedia(SHEET_QUERY);
-    const onChange = () => setSheet(query.matches);
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
-  }, []);
-  return sheet;
-};
+  | "details";
 
 const ContextMenu: React.FC<ContextMenuProps> = memo((props) => {
   const {
@@ -65,10 +51,9 @@ const ContextMenu: React.FC<ContextMenuProps> = memo((props) => {
     folder,
     parentBarMode,
   } = props;
-  const { isTrash, isMedia } = useUtils();
+  const { isTrash } = useUtils();
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
-  const sheet = useSheetMode();
   const {
     renameItem,
     trashItem,
@@ -77,24 +62,21 @@ const ContextMenu: React.FC<ContextMenuProps> = memo((props) => {
     openMoveItemModal,
     openShareItemModal,
     downloadItem,
-    selectItemMultiSelect,
   } = useActions({ quickItemMode });
   const multi = useMultiSelectActions();
 
-  const multiSelectMap = useAppSelector(
-    (state) => state.selected.multiSelectMap
-  );
-  const multiSelectMode = useAppSelector(
-    (state) => state.selected.multiSelectMode
+  const itemId = file?._id || folder?._id || "";
+  const itemInSelection = useAppSelector(
+    (state) => !!state.selected.multiSelectMap[itemId]
   );
   const multiSelectCount = useAppSelector(
     (state) => state.selected.multiSelectCount
   );
   const popupOpen = useAppSelector((state) => !!state.selected.popupModal.file);
 
-  const itemId = file?._id || folder?._id || "";
+  // Acting on a selection of several items that includes the clicked one.
   const isMultiVariant =
-    multiSelectMode && !parentBarMode && !!multiSelectMap[itemId];
+    !parentBarMode && itemInSelection && multiSelectCount > 1;
 
   // Close on scroll anywhere outside the menu (the primitive would otherwise
   // keep it attached to the pointer position).
@@ -114,6 +96,7 @@ const ContextMenu: React.FC<ContextMenuProps> = memo((props) => {
 
   const onAction = async (action: Action) => {
     closeContext();
+    let done = false;
     switch (action) {
       case "open":
         if (folder) {
@@ -129,36 +112,26 @@ const ContextMenu: React.FC<ContextMenuProps> = memo((props) => {
           );
         }
         break;
-      case "details":
-        if (folder) {
-          dispatch(
-            setMainSelect({ type: "folder", id: folder._id, file: null, folder })
-          );
-        } else if (file) {
-          dispatch(
-            setMainSelect({
-              type: quickItemMode ? "quick-item" : "file",
-              id: file._id,
-              file,
-              folder: null,
-            })
-          );
-        }
+      case "details": {
+        const item = toSelectionItem(file, folder, quickItemMode);
+        if (item) dispatch(setMainSelect(item));
+        dispatch(setDetailsOpen(true));
         break;
+      }
       case "rename":
         await renameItem(file, folder);
         break;
       case "trash":
-        await trashItem(file, folder);
+        done = await trashItem(file, folder);
         break;
       case "delete":
-        await deleteItem(file, folder);
+        done = await deleteItem(file, folder);
         break;
       case "restore":
-        await restoreItem(file, folder);
+        done = await restoreItem(file, folder);
         break;
       case "move":
-        await openMoveItemModal(file, folder);
+        openMoveItemModal(file, folder);
         break;
       case "share":
         openShareItemModal(file);
@@ -166,25 +139,21 @@ const ContextMenu: React.FC<ContextMenuProps> = memo((props) => {
       case "download":
         downloadItem(file, folder);
         break;
-      case "multi-select":
-        selectItemMultiSelect(file, folder);
     }
 
-    if (
-      folder &&
-      parentBarMode &&
-      ["trash", "delete", "restore"].includes(action)
-    ) {
-      if (folder.parent === "/") {
-        navigate("/trash");
+    // The folder being viewed is gone from here: go to its parent.
+    if (folder && parentBarMode && done) {
+      const parent = folder.parent || "/";
+      if (action === "trash") {
+        navigate(parent === "/" ? "/my-drive" : `/folder/${parent}`);
       } else {
-        navigate(`/folder-trash/${folder.parent}`);
+        navigate(parent === "/" ? "/trash" : `/folder-trash/${parent}`);
       }
     }
   };
 
   const itemName = file?.filename || folder?.name || "";
-  const canMove = !isTrash && !isMedia;
+  const canMove = !isTrash;
 
   let content: React.ReactNode;
 
@@ -203,6 +172,7 @@ const ContextMenu: React.FC<ContextMenuProps> = memo((props) => {
         <MenuItem icon="download" onSelect={multi.downloadItems}>
           Download
         </MenuItem>
+        {canMove && <MenuDivider />}
         {canMove && (
           <MenuItem icon="move" onSelect={multi.moveItems}>
             Move
@@ -217,14 +187,6 @@ const ContextMenu: React.FC<ContextMenuProps> = memo((props) => {
   } else if (isTrash) {
     content = (
       <>
-        {!parentBarMode && (
-          <>
-            <MenuItem icon="select-all" onSelect={() => onAction("multi-select")}>
-              Multi-select
-            </MenuItem>
-            <MenuDivider />
-          </>
-        )}
         <MenuItem icon="restore" onSelect={() => onAction("restore")}>
           Restore
         </MenuItem>
@@ -234,7 +196,7 @@ const ContextMenu: React.FC<ContextMenuProps> = memo((props) => {
       </>
     );
   } else {
-    const showOpen = !parentBarMode && !popupOpen && !isMedia;
+    const showOpen = !parentBarMode && !popupOpen;
     const showDetails = !parentBarMode && !popupOpen;
     const showShare = !folderMode && !!file;
     content = (
@@ -253,11 +215,9 @@ const ContextMenu: React.FC<ContextMenuProps> = memo((props) => {
         <MenuItem icon="download" onSelect={() => onAction("download")}>
           Download
         </MenuItem>
-        {!isMedia && (
-          <MenuItem icon="rename" onSelect={() => onAction("rename")}>
-            Rename
-          </MenuItem>
-        )}
+        <MenuItem icon="rename" onSelect={() => onAction("rename")}>
+          Rename
+        </MenuItem>
         {(showShare || canMove) && <MenuDivider />}
         {showShare && (
           <MenuItem icon="share" onSelect={() => onAction("share")}>
@@ -269,21 +229,11 @@ const ContextMenu: React.FC<ContextMenuProps> = memo((props) => {
             Move
           </MenuItem>
         )}
-        {(showDetails || !parentBarMode) && <MenuDivider />}
+        {showDetails && <MenuDivider />}
         {showDetails && (
           <MenuItem icon="info" onSelect={() => onAction("details")}>
             {folder ? "Folder information" : "File information"}
           </MenuItem>
-        )}
-        {!parentBarMode && (
-          <>
-            <MenuItem
-              icon="select-all"
-              onSelect={() => onAction("multi-select")}
-            >
-              Multi-select
-            </MenuItem>
-          </>
         )}
         <MenuDivider />
         <MenuItem icon="delete" onSelect={() => onAction("trash")}>
@@ -296,39 +246,27 @@ const ContextMenu: React.FC<ContextMenuProps> = memo((props) => {
   if (!contextSelected.selected) return null;
 
   return (
-    <>
-      {sheet &&
-        createPortal(
-          <div className="drive-context-scrim" aria-hidden="true" />,
-          document.body
-        )}
-      <div
-        className="drive-context-host"
-        onClick={(e) => {
-          e.stopPropagation();
-          stopPropagation?.();
-        }}
+    <div
+      className="drive-context-host"
+      onClick={(e) => {
+        e.stopPropagation();
+        stopPropagation?.();
+      }}
+    >
+      <Menu
+        open
+        onClose={closeContext}
+        anchorPoint={{ x: contextSelected.X, y: contextSelected.Y }}
+        minWidth={280}
+        initialFocus="menu"
+        sheet="touch"
+        sheetTitle={isMultiVariant ? `${multiSelectCount} selected` : itemName}
+        className="drive-context-menu"
+        aria-label="Item actions"
       >
-        <Menu
-          open
-          onClose={closeContext}
-          anchorPoint={{ x: contextSelected.X, y: contextSelected.Y }}
-          minWidth={sheet ? undefined : 280}
-          initialFocus="menu"
-          className={classNames("drive-context-menu", {
-            "drive-context-menu--sheet": sheet,
-          })}
-          aria-label="Item actions"
-        >
-          {sheet && (
-            <MenuLabel className="drive-context-menu__title">
-              {isMultiVariant ? `${multiSelectCount} selected` : itemName}
-            </MenuLabel>
-          )}
-          {content}
-        </Menu>
-      </div>
-    </>
+        {content}
+      </Menu>
+    </div>
   );
 });
 

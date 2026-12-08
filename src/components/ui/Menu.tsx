@@ -14,6 +14,10 @@
  * Context menu at the pointer:
  *   onContextMenu={(e) => { e.preventDefault(); menu.openAt(e.clientX, e.clientY); }}
  *
+ * Bottom sheet: `sheet` renders the menu as a bottom sheet over a scrim
+ * (48px rows, optional `sheetTitle`). `sheet="touch"` does so only below the
+ * desktop breakpoint (1100px), which is what item menus use.
+ *
  * Behaviour: portal + fixed positioning that flips/clamps inside the viewport,
  * closes on outside pointerdown, Escape, Tab or item selection (keepOpen to
  * opt out), Arrow/Home/End/type-ahead navigation, ArrowRight/ArrowLeft for
@@ -62,9 +66,31 @@ export interface MenuProps {
   "aria-labelledby"?: string;
   id?: string;
   children: ReactNode;
+  /** Render as a bottom sheet: always (true) or below the desktop breakpoint ("touch"). */
+  sheet?: boolean | "touch";
+  /** Heading shown at the top of the bottom sheet (e.g. the item name). */
+  sheetTitle?: ReactNode;
   /** Internal: rendered inside a parent menu as a submenu. */
   nested?: boolean;
 }
+
+const SHEET_QUERY = "(max-width: 1099.98px)";
+
+/** True below the desktop breakpoint. */
+const useTouchWidth = (enabled: boolean) => {
+  const [match, setMatch] = useState(
+    () => enabled && typeof window !== "undefined" && window.matchMedia(SHEET_QUERY).matches
+  );
+  useEffect(() => {
+    if (!enabled) return;
+    const query = window.matchMedia(SHEET_QUERY);
+    const onChange = () => setMatch(query.matches);
+    onChange();
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, [enabled]);
+  return enabled && match;
+};
 
 interface MenuContextValue {
   menuId: string;
@@ -95,10 +121,14 @@ export const Menu = ({
   className,
   children,
   nested = false,
+  sheet: sheetProp = false,
+  sheetTitle,
   id,
   ...aria
 }: MenuProps) => {
   const menuId = useId();
+  const touchWidth = useTouchWidth(sheetProp === "touch" && !nested);
+  const sheet = !nested && (sheetProp === true || touchWidth);
   const ref = useRef<HTMLDivElement>(null);
   const parent = useContext(MenuContext);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
@@ -118,12 +148,17 @@ export const Menu = ({
 
   const reposition = useCallback(() => {
     const el = ref.current;
+    if (sheet) {
+      // Placed by CSS; just mark it visible.
+      setPos({ top: 0, left: 0 });
+      return;
+    }
     const rect = getAnchorRect();
     if (!el || !rect) return;
     const size = { width: el.offsetWidth, height: el.offsetHeight };
     const gap = offset ?? (anchorPoint || nested ? 0 : 4);
     setPos(computePosition(rect, size, resolvedPlacement, gap));
-  }, [getAnchorRect, offset, anchorPoint, nested, resolvedPlacement]);
+  }, [getAnchorRect, offset, anchorPoint, nested, resolvedPlacement, sheet]);
 
   useLayoutEffect(() => {
     if (!open) {
@@ -157,13 +192,22 @@ export const Menu = ({
     if (!open) return;
     const previouslyFocused = document.activeElement as HTMLElement | null;
     const menuNode = ref.current;
-    const frame = requestAnimationFrame(() => {
+    // The menu stays visibility:hidden until it has been positioned, and a
+    // hidden element cannot take focus, so wait for it (a few frames at most).
+    let frame = 0;
+    let tries = 0;
+    const focusIn = () => {
       const el = ref.current;
       if (!el) return;
+      if (el.dataset.visible !== "true" && tries++ < 10) {
+        frame = requestAnimationFrame(focusIn);
+        return;
+      }
       const first = el.querySelector<HTMLElement>(ITEM_SELECTOR(menuId));
       if (initialFocus === "first" && first) first.focus();
       else el.focus({ preventScroll: true });
-    });
+    };
+    frame = requestAnimationFrame(focusIn);
     return () => {
       cancelAnimationFrame(frame);
       if (!restoreFocus || nested) return;
@@ -187,6 +231,8 @@ export const Menu = ({
       const target = e.target as Node;
       if (ref.current?.contains(target)) return;
       if (anchorEl?.contains(target)) return; // the anchor's onClick toggles
+      // The sheet's scrim closes on click, so the tap does not reach the page.
+      if ((target as Element).closest?.(".ui-menu-scrim")) return;
       onCloseRef.current("outside");
     };
     const onBlur = () => onCloseRef.current("outside");
@@ -296,25 +342,52 @@ export const Menu = ({
         role="menu"
         tabIndex={-1}
         aria-orientation="vertical"
-        className={classNames("ui-menu", { "ui-menu--nested": nested }, className)}
+        className={classNames(
+          "ui-menu",
+          { "ui-menu--nested": nested, "ui-menu--sheet": sheet },
+          className
+        )}
         data-visible={pos ? "true" : "false"}
-        style={{
-          top: pos?.top ?? -9999,
-          left: pos?.left ?? -9999,
-          minWidth,
-          width,
-          maxHeight,
-        }}
+        style={
+          sheet
+            ? undefined
+            : {
+                top: pos?.top ?? -9999,
+                left: pos?.left ?? -9999,
+                minWidth,
+                width,
+                maxHeight,
+              }
+        }
         onKeyDown={onKeyDown}
         onContextMenu={(e) => e.preventDefault()}
         {...aria}
       >
+        {sheet && sheetTitle && (
+          <div className="ui-menu__sheet-title">{sheetTitle}</div>
+        )}
         {children}
       </div>
     </MenuContext.Provider>
   );
 
-  return nested ? menu : createPortal(menu, document.body);
+  if (nested) return menu;
+  return createPortal(
+    <>
+      {sheet && (
+        <div
+          className="ui-menu-scrim"
+          aria-hidden="true"
+          onClick={(e) => {
+            e.stopPropagation();
+            onCloseRef.current("outside");
+          }}
+        />
+      )}
+      {menu}
+    </>,
+    document.body
+  );
 };
 
 export interface MenuItemProps

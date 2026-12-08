@@ -1,4 +1,5 @@
 import dayjs from "dayjs";
+import formatStorageSize from "../../utils/formatStorageSize";
 
 /** Drive-style short date: "3:30 PM" today, "Dec 5" this year, else "Dec 5, 2024". */
 export const formatBrowserDate = (value?: string | Date | null) => {
@@ -19,19 +20,7 @@ export const formatBrowserDateLong = (value?: string | Date | null) => {
 };
 
 /** Drive-style size: "2.3 MB", "86 KB", "12 bytes". */
-export const formatBrowserSize = (size?: number | null) => {
-  if (size === undefined || size === null || Number.isNaN(size)) return "—";
-  if (size < 1024) return `${size} bytes`;
-  const units = ["KB", "MB", "GB", "TB"];
-  let value = size / 1024;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit++;
-  }
-  const rounded = value >= 100 ? Math.round(value) : Math.round(value * 10) / 10;
-  return `${rounded} ${units[unit]}`;
-};
+export const formatBrowserSize = formatStorageSize;
 
 export type RecentGroup =
   | "Today"

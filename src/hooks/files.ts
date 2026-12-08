@@ -4,6 +4,7 @@ import {
   UseQueryResult,
   useInfiniteQuery,
   useQuery,
+  useQueryClient,
 } from "@tanstack/react-query";
 import { useParams } from "react-router";
 import {
@@ -19,15 +20,15 @@ import { useAppDispatch, useAppSelector } from "./store";
 import { useUtils } from "./utils";
 import { FileInterface } from "../types/file";
 import { v4 as uuid } from "uuid";
-import axiosNonInterceptor from "axios";
+import axiosNonInterceptor, { AxiosProgressEvent } from "axios";
 import {
   addFileUploadCancelToken,
   removeFileUploadCancelToken,
 } from "../utils/cancelTokenManager";
-import debounce from "lodash/debounce";
+import debounce from "../utils/debounce";
 import { addUpload, editUpload } from "../reducers/uploader";
 import { uploadFolderAPI } from "../api/foldersAPI";
-import { useFolders } from "./folders";
+import { invalidateDriveQueries } from "./itemMutations";
 
 export const useFiles = (enabled = true) => {
   const params = useParams();
@@ -130,14 +131,10 @@ export const useSearchSuggestions = (searchText: string) => {
 export const useUploader = () => {
   const dispatch = useAppDispatch();
   const params = useParams();
-  const { refetch: refetchFiles } = useFiles(false);
-  const { refetch: refetchQuickFiles } = useQuickFiles(false);
-  const { refetch: refetchStorageUsage } = useStorageUsage(false);
-  const { refetch: refetchFolders } = useFolders(false);
+  const queryClient = useQueryClient();
+  const refreshLists = () => invalidateDriveQueries(queryClient);
 
-  const debounceDispatch = debounce(dispatch, 200);
-
-  const uploadFiles = (files: FileList) => {
+  const uploadFiles = (files: FileList | File[]) => {
     for (let i = 0; i < files.length; i++) {
       const parent = params.id || "/";
 
@@ -149,14 +146,18 @@ export const useUploader = () => {
 
       addFileUploadCancelToken(currentID, source);
 
+      // One debounced progress update per file, cancelled when it settles so a
+      // late update cannot overwrite the final state.
+      const debounceDispatch = debounce(dispatch, 200);
+
       const config = {
         headers: {
           "Content-Type": "multipart/form-data",
           "Transfere-Encoding": "chunked",
         },
-        onUploadProgress: (progressEvent: ProgressEvent<EventTarget>) => {
+        onUploadProgress: (progressEvent: AxiosProgressEvent) => {
           const currentProgress = Math.round(
-            (progressEvent.loaded / progressEvent.total) * 100,
+            (progressEvent.loaded / (progressEvent.total || progressEvent.loaded || 1)) * 100,
           );
 
           if (currentProgress !== 100) {
@@ -193,6 +194,7 @@ export const useUploader = () => {
 
       uploadFileAPI(data, config)
         .then(() => {
+          debounceDispatch.cancel();
           dispatch(
             editUpload({
               id: currentID,
@@ -200,11 +202,10 @@ export const useUploader = () => {
             }),
           );
           removeFileUploadCancelToken(currentID);
-          refetchFiles();
-          refetchQuickFiles();
-          refetchStorageUsage();
+          refreshLists();
         })
         .catch((e) => {
+          debounceDispatch.cancel();
           console.log("Error uploading file", e);
           dispatch(
             editUpload({
@@ -217,7 +218,7 @@ export const useUploader = () => {
     }
   };
 
-  const uploadFolder = (files: FileList) => {
+  const uploadFolder = (files: FileList | File[]) => {
     const data = new FormData();
 
     const parent = params.id || "/";
@@ -249,7 +250,6 @@ export const useUploader = () => {
 
     for (let i = 0; i < files.length; i++) {
       const currentFile = files[i];
-      console.log("current file", currentFile.webkitRelativePath);
       data.append("file", currentFile, i.toString());
     }
 
@@ -287,10 +287,7 @@ export const useUploader = () => {
           }),
         );
         removeFileUploadCancelToken(currentID);
-        refetchFiles();
-        refetchQuickFiles();
-        refetchStorageUsage();
-        refetchFolders();
+        refreshLists();
       })
       .catch((e) => {
         console.log("Error uploading folder", e);

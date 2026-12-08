@@ -13,7 +13,7 @@ import {
   useState,
 } from "react";
 import classNames from "classnames";
-import { useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import QuickAccess from "../QuickAccess/QuickAccess";
 import Folders from "../Folders/Folders";
 import Files from "../Files/Files";
@@ -40,6 +40,7 @@ import {
   BrowserDropOverlay,
   BrowserEmpty,
   BrowserError,
+  BrowserNotFound,
   BrowserSkeleton,
   EmptyKind,
 } from "../BrowserStates/BrowserStates";
@@ -80,6 +81,9 @@ const BrowserFrame = ({ scrollDivRef }: { scrollDivRef: ScrollRef }) => {
   const foldersQuery = useFolders(false);
   const quickQuery = useQuickFiles(false);
   const folderQuery = useFolder(false);
+  const navigate = useNavigate();
+  const folderMissing =
+    isFolderRoute && folderQuery.isError && !folderQuery.data;
 
   const files = useMemo(
     () => filesQuery.data?.pages.flat() ?? [],
@@ -245,7 +249,11 @@ const BrowserFrame = ({ scrollDivRef }: { scrollDivRef: ScrollRef }) => {
 
           {isStorage && <StorageSummary />}
 
-          {isError && !isLoading ? (
+          {folderMissing ? (
+            <BrowserNotFound
+              onBack={() => navigate(isTrash ? "/trash" : "/my-drive")}
+            />
+          ) : isError && !isLoading ? (
             <BrowserError onRetry={retry} />
           ) : isLoading ? (
             <BrowserSkeleton

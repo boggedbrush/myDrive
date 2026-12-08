@@ -1,8 +1,16 @@
 import { QueryFunctionContext } from "@tanstack/react-query";
 import axios from "../axiosInterceptor";
+import type { AxiosRequestConfig } from "axios";
+
+/** Item payload of the *-multi endpoints (the selection item shape). */
+export interface MultiItem {
+  type: string;
+  id: string;
+  file?: unknown;
+  folder?: unknown;
+}
 import { getUserToken } from "./userAPI";
 import getBackendURL from "../utils/getBackendURL";
-import { isPwa } from "../utils/PWAUtils";
 
 export interface FilesPageParam {
   startAtDate: string;
@@ -30,7 +38,7 @@ export const getFilesListAPI = async ({
   pageParam,
 }: QueryFunctionContext<[string, QueryKeyParams], FilesPageParam | null>) => {
   const [
-    _key,
+    ,
     {
       parent = "/",
       search = "",
@@ -111,7 +119,7 @@ export const getSuggestedListAPI = async ({
 }: QueryFunctionContext<
   [string, { searchText: string; trashMode: boolean; mediaMode: boolean }]
 >) => {
-  const [_key, { searchText, trashMode, mediaMode }] = queryKey;
+  const [, { searchText, trashMode, mediaMode }] = queryKey;
   const response = await axios.get(`/file-service/suggested-list`, {
     params: {
       search: searchText,
@@ -155,7 +163,7 @@ export const trashFileAPI = async (fileID: string) => {
   return response.data;
 };
 
-export const trashMultiAPI = async (items: any) => {
+export const trashMultiAPI = async (items: MultiItem[]) => {
   const response = await axios.patch(`/file-service/trash-multi`, {
     items,
   });
@@ -169,7 +177,7 @@ export const restoreFileAPI = async (fileID: string) => {
   return response.data;
 };
 
-export const restoreMultiAPI = async (items: any) => {
+export const restoreMultiAPI = async (items: MultiItem[]) => {
   const response = await axios.patch(`/file-service/restore-multi`, {
     items,
   });
@@ -207,7 +215,7 @@ export const moveFileAPI = async (fileID: string, parentID: string) => {
   return response.data;
 };
 
-export const moveMultiAPI = async (items: any, parentID: string) => {
+export const moveMultiAPI = async (items: MultiItem[], parentID: string) => {
   const response = await axios.patch(`/file-service/move-multi`, {
     items,
     parentID,
@@ -226,7 +234,7 @@ export const deleteFileAPI = async (fileID: string) => {
   return response.data;
 };
 
-export const deleteMultiAPI = async (items: any) => {
+export const deleteMultiAPI = async (items: MultiItem[]) => {
   const response = await axios.delete(`/file-service/remove-multi`, {
     data: {
       items,
@@ -243,7 +251,7 @@ export const deleteVideoTokenAPI = async () => {
 };
 
 // POST
-export const uploadFileAPI = async (data: FormData, config: any) => {
+export const uploadFileAPI = async (data: FormData, config: AxiosRequestConfig) => {
   const url = "/file-service/upload";
   const response = await axios.post(url, data, config);
   return response.data;

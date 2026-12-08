@@ -1,6 +1,5 @@
 import { useParams, useNavigate } from "react-router";
 import { verifyEmailAPI } from "../../api/userAPI";
-import { toast } from "react-toastify";
 import { useEffect, useState } from "react";
 import { Button, SnackbarContainer } from "../ui";
 import { AuthCard, AuthStatus } from "../LoginPage/AuthCard";
@@ -14,11 +13,7 @@ const VerifyEmailPage = () => {
 
   const verifyEmail = async () => {
     try {
-      await toast.promise(verifyEmailAPI(token), {
-        pending: "Verifying email...",
-        success: "Email Verified",
-        error: "Error verifying email",
-      });
+      await verifyEmailAPI(token);
       setStatus("success");
 
       setTimeout(() => {
@@ -32,6 +27,8 @@ const VerifyEmailPage = () => {
 
   useEffect(() => {
     verifyEmail();
+    // Mount only: the token is single-use, so verify exactly once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (

@@ -9,7 +9,6 @@ import { useLocation } from "react-router";
 import { useAppDispatch, useAppSelector } from "../../hooks/store";
 import { setListView } from "../../reducers/general";
 import { useUtils } from "../../hooks/utils";
-import { useFolder } from "../../hooks/folders";
 import { Icon, IconButton, Tooltip } from "../ui";
 import ParentBar from "../ParentBar/ParentBar";
 import { useBrowser } from "../BrowserContext/BrowserContext";
@@ -17,6 +16,12 @@ import { useBrowser } from "../BrowserContext/BrowserContext";
 export const ViewToggle = () => {
   const listView = useAppSelector((state) => state.general.listView);
   const dispatch = useAppDispatch();
+  // Same preference as Settings > File layout, so the choice survives a reload.
+  const setLayout = (list: boolean) => {
+    dispatch(setListView(list));
+    if (list) window.localStorage.setItem("list-mode", "true");
+    else window.localStorage.removeItem("list-mode");
+  };
 
   const segment = (list: boolean) => {
     const selected = listView === list;
@@ -31,7 +36,7 @@ export const ViewToggle = () => {
           className={classNames("browser-view-toggle__segment", {
             "browser-view-toggle__segment--selected": selected,
           })}
-          onClick={() => dispatch(setListView(list))}
+          onClick={() => setLayout(list)}
         >
           {selected && <Icon name="check" size={18} className="browser-view-toggle__check" />}
           <Icon name={list ? "list-view" : "grid-view"} size={18} />
@@ -50,7 +55,7 @@ export const ViewToggle = () => {
         icon={listView ? "grid-view" : "list-view"}
         label={listView ? "Grid layout" : "List layout"}
         className="browser-view-toggle-compact"
-        onClick={() => dispatch(setListView(!listView))}
+        onClick={() => setLayout(!listView)}
       />
     </>
   );
@@ -61,9 +66,7 @@ const BrowserHeader = memo(() => {
     useUtils();
   const { pathname } = useLocation();
   const isFolderRoute = isHomeFolder || pathname.includes("/folder-trash/");
-  const { data: folder } = useFolder(false);
-  const detailsOpen = useAppSelector((state) => state.selected.mainSection.id !== "");
-  const hasSelection = useAppSelector((state) => state.selected.multiSelectMode);
+  const detailsOpen = useAppSelector((state) => state.selected.detailsOpen);
   const { toggleDetails } = useBrowser();
 
   const title = isHome
@@ -80,8 +83,6 @@ const BrowserHeader = memo(() => {
     ? "Trash"
     : null;
 
-  const detailsAvailable = detailsOpen || hasSelection || (isFolderRoute && !!folder);
-
   return (
     <div
       className={classNames("browser-header", { "browser-header--home": isHome })}
@@ -93,18 +94,11 @@ const BrowserHeader = memo(() => {
         {!isStorage && <ViewToggle />}
         <IconButton
           icon="info"
-          label={
-            detailsOpen
-              ? "Hide details"
-              : detailsAvailable
-              ? "View details"
-              : "Select an item to see its details"
-          }
+          label={detailsOpen ? "Hide details" : "View details"}
           className="browser-header__info"
           selected={detailsOpen}
           aria-pressed={detailsOpen}
-          disabled={!detailsAvailable}
-          onClick={() => toggleDetails(isFolderRoute ? folder : null)}
+          onClick={toggleDetails}
         />
       </div>
     </div>

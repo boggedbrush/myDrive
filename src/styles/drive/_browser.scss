@@ -1,7 +1,6 @@
 // =============================================================================
 // File browser: page header + breadcrumbs, toolbar row, list table, grid
 // sections, home suggestions, empty / loading / error states, drag & drop.
-// Owner: file browser agent
 // Components: Dataform, Folders, FolderItem, Files, FileItem, QuickAccess,
 // QuickAccessItem, ParentBar, Browser* (src/components).
 // =============================================================================
@@ -1220,30 +1219,6 @@
   strong {
     font-weight: 500;
   }
-}
-
-// ---------------------------------------------------------------------------
-// Legacy rules still used by Medias (media area); keep until it migrates.
-// ---------------------------------------------------------------------------
-.drive-sort {
-  color: var(--color-on-surface-variant);
-}
-
-.drive-sort__direction {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 6px;
-  border: 0;
-  color: inherit;
-  background: transparent;
-}
-
-.drive-sort select,
-.drive-media-content select {
-  border: 0;
-  color: var(--color-on-surface-variant);
-  background: transparent;
 }
 
 // Tables inside sections (Home "Suggested files" list) span the full width.

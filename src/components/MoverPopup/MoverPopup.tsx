@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAppDispatch, useAppSelector } from "../../hooks/store";
-import { useFolder, useFolders, useMoveFolders } from "../../hooks/folders";
+import { useMoveFolders } from "../../hooks/folders";
+import { useQuery } from "@tanstack/react-query";
+import { getFolderInfoAPI } from "../../api/foldersAPI";
 import { FolderInterface } from "../../types/folders";
 import { resetMoveModal } from "../../reducers/selected";
-import debounce from "lodash/debounce";
+import debounce from "../../utils/debounce";
 import classNames from "classnames";
 import { useParams } from "react-router";
 import {
@@ -15,10 +17,8 @@ import {
   IconButton,
   TextField,
 } from "../ui";
-import { toast } from "react-toastify";
-import { moveFileAPI, moveMultiAPI } from "../../api/filesAPI";
-import { useFiles } from "../../hooks/files";
-import { moveFolderAPI } from "../../api/foldersAPI";
+import { toSelectionItem, useItemMutations } from "../../hooks/itemMutations";
+import { SelectionItem } from "../../reducers/selected";
 
 const MoverPopup = () => {
   const [search, setSearch] = useState("");
@@ -26,40 +26,39 @@ const MoverPopup = () => {
   const [parent, setParent] = useState<FolderInterface | null>(null);
   const [parentList, setParentList] = useState<FolderInterface[]>([]);
   const [selectedFolder, setSelectedFolder] = useState<FolderInterface | null>(
-    null
+    null,
   );
   const multiSelectMode = useAppSelector(
-    (state) => state.selected.multiSelectMode
+    (state) => state.selected.moveModal.type === "multi-select",
   );
   const multiSelectMap = useAppSelector(
-    (state) => state.selected.multiSelectMap
+    (state) => state.selected.multiSelectMap,
   );
   const [isLoadingMove, setIsLoadingMove] = useState(false);
   const file = useAppSelector((state) => state.selected.moveModal.file);
   const folder = useAppSelector((state) => state.selected.moveModal.folder);
   const dispatch = useAppDispatch();
-  const { refetch: refetchFiles } = useFiles(false);
-  const { refetch: refetchFolders } = useFolders(false);
+  const mutations = useItemMutations();
   const params = useParams();
-  const { data: currentFolder } = useFolder(!!params.id);
 
-  const foldersToMove = useAppSelector((state) => {
-    if (state.selected.multiSelectMode) {
-      return Object.keys(state.selected.multiSelectMap);
-    } else {
-      return [state.selected.mainSection.id];
-    }
-  });
+  // Ids excluded from the destination list (an item cannot go into itself).
+  const foldersToMove = useMemo(
+    () =>
+      multiSelectMode
+        ? Object.keys(multiSelectMap)
+        : [folder?._id || file?._id || ""],
+    [multiSelectMode, multiSelectMap, folder, file],
+  );
 
   const { data: folderList, isLoading: isLoadingFolders } = useMoveFolders(
     parent?._id || "/",
     debouncedSearch,
-    foldersToMove
+    foldersToMove,
   );
 
   const debouncedSetSearchText = useMemo(
     () => debounce(setDebouncedSearch, 500),
-    []
+    [],
   );
 
   useEffect(() => {
@@ -78,7 +77,9 @@ const MoverPopup = () => {
   };
 
   const onFolderClick = (folder: FolderInterface) => {
-    setSelectedFolder((current) => (current?._id === folder._id ? null : folder));
+    setSelectedFolder((current) =>
+      current?._id === folder._id ? null : folder,
+    );
   };
 
   const onBackClick = () => {
@@ -105,39 +106,16 @@ const MoverPopup = () => {
 
   const onMoveClick = async () => {
     setIsLoadingMove(true);
-    const moveTo = selectedFolder?._id
-      ? selectedFolder?._id
-      : parent?._id || "/";
+    const moveTo = selectedFolder?._id || parent?._id || "/";
+    const moveToName = selectedFolder?.name || parent?.name || "My Drive";
+    const items = multiSelectMode
+      ? Object.values(multiSelectMap)
+      : [toSelectionItem(file, folder)].filter(
+          (item): item is SelectionItem => !!item,
+        );
     try {
-      if (multiSelectMode) {
-        const itemsToMove = Object.values(multiSelectMap);
-        await toast.promise(moveMultiAPI(itemsToMove, moveTo), {
-          pending: "Moving items...",
-          success: "Items Moved",
-          error: "Error Moving Items",
-        });
-        refetchFiles();
-        refetchFolders();
-        dispatch(resetMoveModal());
-      } else if (file) {
-        await toast.promise(moveFileAPI(file._id, moveTo), {
-          pending: "Moving File...",
-          success: "File Moved",
-          error: "Error Moving File",
-        });
-        refetchFiles();
-        dispatch(resetMoveModal());
-      } else if (folder) {
-        await toast.promise(moveFolderAPI(folder._id, moveTo), {
-          pending: "Moving Folder...",
-          success: "Folder Moved",
-          error: "Error Moving Folder",
-        });
-        refetchFolders();
-        dispatch(resetMoveModal());
-      }
-    } catch (e) {
-      console.log("move error", e);
+      const moved = await mutations.move(items, moveTo, moveToName);
+      if (moved) dispatch(resetMoveModal());
     } finally {
       setIsLoadingMove(false);
     }
@@ -148,17 +126,41 @@ const MoverPopup = () => {
   };
 
   const itemCount = multiSelectMode ? Object.keys(multiSelectMap).length : 1;
-  const itemName = file?.filename || folder?.name || "";
+  const single =
+    multiSelectMode && itemCount === 1
+      ? Object.values(multiSelectMap)[0]
+      : null;
+  const itemName =
+    file?.filename ||
+    folder?.name ||
+    single?.file?.filename ||
+    single?.folder?.name ||
+    "";
   const title =
     multiSelectMode && itemCount !== 1
       ? `Move ${itemCount} items`
       : `Move \u201c${itemName}\u201d`;
 
-  const currentParentId = multiSelectMode
-    ? params.id || "/"
-    : file?.metadata.parent || folder?.parent || params.id || "/";
+  const parentIds = multiSelectMode
+    ? Array.from(
+        new Set(
+          Object.values(multiSelectMap).map((item) =>
+            item.folder
+              ? item.folder.parent
+              : item.file?.metadata.parent || "/",
+          ),
+        ),
+      )
+    : [file?.metadata.parent || folder?.parent || params.id || "/"];
+  // Only meaningful when every item comes from the same folder.
+  const currentParentId = parentIds.length === 1 ? parentIds[0] : null;
   const destinationId = selectedFolder?._id || parent?._id || "/";
   const destinationName = selectedFolder?.name || parent?.name || "My Drive";
+  const { data: currentFolder } = useQuery({
+    queryKey: ["folder", { id: currentParentId || undefined }],
+    queryFn: getFolderInfoAPI,
+    enabled: !!currentParentId && currentParentId !== "/",
+  });
   const currentLocationName =
     currentParentId === "/" ? "My Drive" : currentFolder?.name;
   const canMove = destinationId !== currentParentId && !isLoadingMove;
@@ -242,7 +244,8 @@ const MoverPopup = () => {
               aria-selected={selectedFolder?._id === item._id}
               tabIndex={0}
               className={classNames("mover-dialog__item", {
-                "mover-dialog__item--selected": selectedFolder?._id === item._id,
+                "mover-dialog__item--selected":
+                  selectedFolder?._id === item._id,
               })}
               onClick={() => onFolderClick(item)}
               onDoubleClick={() => drillInto(item)}

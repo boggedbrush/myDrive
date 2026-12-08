@@ -1,13 +1,12 @@
 import React, { useRef, useState } from "react";
 import SettingsChangePasswordPopup from "./SettingsChangePasswordPopup";
-import { toast } from "react-toastify";
 import {
   logoutAPI,
   logoutAllAPI,
   resendVerifyEmailAPI,
 } from "../../api/userAPI";
 import { useNavigate } from "react-router";
-import { Button, Dialog, Icon } from "../ui";
+import { Button, Dialog, Icon, showSnackbar } from "../ui";
 import { SettingsGroup, SettingsRow } from "./SettingsRow";
 
 interface SettingsPageAccountProps {
@@ -30,41 +29,35 @@ const SettingsPageAccount: React.FC<SettingsPageAccountProps> = ({
   const lastSentEmailVerifiation = useRef(0);
   const navigate = useNavigate();
 
+  // "All devices" revokes every refresh token on the server (logout-all).
   const logout = async (all: boolean) => {
     setConfirmLogout(null);
     try {
-      await toast.promise(all ? logoutAllAPI() : logoutAPI(), {
-        pending: all ? "Logging out all..." : "Logging out...",
-        success: all ? "Logged out all" : "Logged out",
-        error: all ? "Error Logging Out all" : "Error Logging Out",
-      });
-
-      window.localStorage.removeItem("hasPreviouslyLoggedIn");
-
-      navigate("/");
+      await (all ? logoutAllAPI() : logoutAPI());
     } catch (e) {
       console.log("Error logging out", e);
+      showSnackbar("Couldn\u2019t sign out. Try again.");
+      return;
     }
+    window.localStorage.removeItem("hasPreviouslyLoggedIn");
+    navigate("/");
   };
 
   const resendEmailVerification = async () => {
     try {
       const currentDate = Date.now();
       if (currentDate - lastSentEmailVerifiation.current < 1000 * 60 * 1) {
-        toast.warning("Please wait 1 minute before resending");
+        showSnackbar("Wait a minute before sending another email");
         return;
       }
       lastSentEmailVerifiation.current = Date.now();
 
-      await toast.promise(resendVerifyEmailAPI(), {
-        pending: "Resending email verification...",
-        success: "Email Verification Resent",
-        error: "Error Resending Email Verification",
-      });
-
+      await resendVerifyEmailAPI();
+      showSnackbar("Verification email sent");
       getUser();
     } catch (e) {
       console.log("Error resending email verification", e);
+      showSnackbar("Couldn\u2019t send the email. Try again.");
     }
   };
 
@@ -119,7 +112,7 @@ const SettingsPageAccount: React.FC<SettingsPageAccountProps> = ({
           <Button
             variant="outlined"
             icon="logout"
-            onClick={() => setConfirmLogout("one")}
+            onClick={() => logout(false)}
           >
             Sign out
           </Button>

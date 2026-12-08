@@ -75,20 +75,6 @@ export const AuthStatus = ({
   </div>
 );
 
-const VisibilityOff = () => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    viewBox="0 -960 960 960"
-    width={24}
-    height={24}
-    fill="currentColor"
-    aria-hidden="true"
-    className="ui-icon"
-  >
-    <path d="m644-428-58-58q9-47-27-88t-93-32l-58-58q17-8 34.5-12t37.500-4q75 0 127.500 52.500T660-500q0 20-4 37.500T644-428Zm128 126-58-56q38-29 67.500-63.500T832-500q-50-101-143.500-160.500T480-720q-29 0-57 4t-55 12l-62-62q41-17 84-25.500t90-8.500q151 0 269 83.500T920-500q-23 59-60.500 109.500T772-302Zm20 246L624-222q-35 11-70.500 16.500T480-200q-151 0-269-83.500T40-500q21-53 53-98.500t73-81.500L56-792l56-56 736 736-56 56ZM222-624q-29 26-53 57t-41 67q50 101 143.500 160.500T480-280q20 0 39-2.500t39-5.500l-36-38q-11 3-21 4.500t-21 1.500q-75 0-127.500-52.500T300-500q0-11 1.500-21t4.500-21l-84-82Zm319 93Zm-151 75Z" />
-  </svg>
-);
-
 /** Outlined TextField for passwords with a show / hide toggle. */
 export const PasswordField = (props: Omit<TextFieldProps, "type" | "trailing">) => {
   const [visible, setVisible] = useState(false);
@@ -105,7 +91,7 @@ export const PasswordField = (props: Omit<TextFieldProps, "type" | "trailing">) 
           onClick={() => setVisible((v) => !v)}
           aria-pressed={visible}
         >
-          {visible ? <VisibilityOff /> : <Icon name="visibility" />}
+          <Icon name={visible ? "visibility-off" : "visibility"} />
         </IconButton>
       }
     />
