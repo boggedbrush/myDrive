@@ -9,8 +9,11 @@ import {
 } from "../cookies/create-cookies";
 import NotFoundError from "../utils/NotFoundError";
 import InternalServerError from "../utils/InternalServerError";
-import { rotateRefreshEntry } from "../middleware/utils/session";
-import { withUserLock } from "../utils/userLock";
+import {
+  lockForRefresh,
+  rotateRefreshEntry,
+} from "../middleware/utils/session";
+import { transaction } from "../db/postgres/pool";
 
 const UserProvider = new UserService();
 
@@ -83,22 +86,21 @@ class UserController {
       // The new pair continues the session of the presented token (a token
       // from before sessions had ids starts one). The presented entry is
       // used up first, then the new one is stored, so the new entry is the
-      // session's only unused one; refreshes of one user run one at a time
-      // in this process, so the browser keeps the cookie of the last stored
+      // session's only unused one. Refreshes of one user run one at a time
+      // (a transaction holding the user's refresh lock, across server
+      // processes), so the browser keeps the cookie of the last stored
       // entry.
       const sid = presented.sid || newSessionID();
-      const { accessToken, refreshToken } = await withUserLock(
-        `refresh:${user._id}`,
-        async () => {
-          const rotated = await rotateRefreshEntry(
-            user._id,
-            presented.encryptedToken,
-            sid
-          );
-          if (!rotated) return { accessToken: "", refreshToken: "" };
-          return user.generateAuthToken(currentUUID, sid);
-        }
-      );
+      const { accessToken, refreshToken } = await transaction(async () => {
+        await lockForRefresh(user._id);
+        const rotated = await rotateRefreshEntry(
+          user._id,
+          presented.encryptedToken,
+          sid
+        );
+        if (!rotated) return { accessToken: "", refreshToken: "" };
+        return user.generateAuthToken(currentUUID, sid);
+      });
 
       if (!accessToken || !refreshToken) {
         res.status(401).send("Error Refreshing Token");

@@ -8,6 +8,7 @@ import ForbiddenError from "../../utils/ForbiddenError";
 import NotValidDataError from "../../utils/NotValidDataError";
 import ConflictError from "../../utils/ConflictError";
 import BadRequestError from "../../utils/BadRequestError";
+import { InvalidIdError, InvalidRequestDataError } from "../../db/ids";
 
 export const middlewareValidationFunction = (
   req: Request,
@@ -60,15 +61,12 @@ export const middlewareErrorHandler = (
     return res.status(status).send(error.message);
   }
 
-  // A malformed id (new ObjectId(...) or a Mongoose cast of the query).
-  if (error.name === "BSONError") {
+  // A malformed id, or a request value of the wrong shape (see db/ids.ts).
+  if (error instanceof InvalidIdError) {
     return res.status(400).send("Invalid ID");
   }
-  if (error.name === "CastError") {
-    const kind = (error as HttpError & { kind?: string }).kind;
-    return res
-      .status(400)
-      .send(kind === "ObjectId" ? "Invalid ID" : "Invalid request data");
+  if (error instanceof InvalidRequestDataError) {
+    return res.status(400).send("Invalid request data");
   }
 
   if (

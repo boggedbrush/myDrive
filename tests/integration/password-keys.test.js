@@ -15,7 +15,6 @@ const { request, getBinary, uploadFile, cookieHeader } = harness;
 const REMOTE_URL = "http://drive.example.test";
 let ctx;
 let smtp;
-let User;
 
 beforeAll(async () => {
   smtp = await startSmtpStub();
@@ -30,10 +29,9 @@ beforeAll(async () => {
     REMOTE_URL,
   });
   ctx = await harness.startApp();
-  User = harness.distRequire("models/user-model");
 });
 
-const userRow = (email) => ctx.collections.users.findOne({ email });
+const userRow = (email) => ctx.db.user(email);
 const resetMails = (email) => smtp.messages.filter((m) => m.to.includes(email) && m.subject.includes("Password Reset"));
 const resetToken = async (email) => {
   const before = resetMails(email).length;
@@ -137,22 +135,26 @@ test("if the write that stores the rewrapped key fails, the old password and key
   const data = Buffer.from("must stay readable");
   const up = await uploadFile(cookie, { name: "f.txt", data });
 
-  // Fail whichever write carries the new wrapped key.
-  const save = User.prototype.save;
-  jest.spyOn(User.prototype, "save").mockImplementation(function (...args) {
-    if (this.isModified("privateKey")) return Promise.reject(new Error("injected write failure"));
-    return save.apply(this, args);
-  });
-  const updateOne = User.updateOne;
-  jest.spyOn(User, "updateOne").mockImplementation(function (filter, update, ...rest) {
-    if (update?.$set?.privateKey) return Promise.reject(new Error("injected write failure"));
-    return updateOne.call(this, filter, update, ...rest);
-  });
+  // Fail whichever write carries the new wrapped key, in the database
+  // itself, so the failure happens wherever the backend writes it.
+  await ctx.db.query(`
+    CREATE FUNCTION test_fail_key_write() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF NEW.private_key IS DISTINCT FROM OLD.private_key THEN
+        RAISE EXCEPTION 'injected write failure';
+      END IF;
+      RETURN NEW;
+    END $$`);
+  await ctx.db.query(
+    "CREATE TRIGGER test_fail_key_write BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION test_fail_key_write()"
+  );
   jest.spyOn(console, "log").mockImplementation(() => {});
 
   const res = await changePassword(cookie, "first-password", "second-password");
   expect(res.status).toBe(500);
   jest.restoreAllMocks();
+  await ctx.db.query("DROP TRIGGER test_fail_key_write ON users");
+  await ctx.db.query("DROP FUNCTION test_fail_key_write()");
 
   await expectFilesDecrypt(email, "first-password", [{ id: up.body._id, data }]);
   expect((await harness.login({ email, password: "second-password" })).res.status).toBe(401);

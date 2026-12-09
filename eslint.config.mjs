@@ -64,4 +64,17 @@ export default [
     files: ["tests/**/*.js"],
     languageOptions: { globals: globals.jest },
   },
+  {
+    // The server talks to PostgreSQL only. The MongoDB driver is kept for
+    // the one-time import of 4.x data (backend/import) and must not be
+    // loaded by anything else in the backend.
+    files: ["backend/**"],
+    ignores: ["backend/import/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        { paths: [{ name: "mongodb", message: "Only backend/import may use the MongoDB driver." }] },
+      ],
+    },
+  },
 ];

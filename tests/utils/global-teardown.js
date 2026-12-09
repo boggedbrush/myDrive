@@ -1,6 +1,7 @@
 module.exports = async () => {
-  const mongo = globalThis.__MYDRIVE_TEST_MONGO__;
-  if (mongo) {
-    await mongo.stop({ doCleanup: true, force: true });
+  const server = globalThis.__MYDRIVE_TEST_POSTGRES__;
+  if (server) {
+    globalThis.__MYDRIVE_TEST_POSTGRES__ = null;
+    await server.stop();
   }
 };

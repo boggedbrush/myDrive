@@ -21,7 +21,7 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-const userRow = (email) => ctx.collections.users.findOne({ email });
+const userRow = (email) => ctx.db.user(email);
 const me = (cookie) => request().get("/user-service/user").set("Cookie", cookie);
 const refresh = (refreshCookie, uuid) => {
   const req = request().post("/user-service/get-token").set("Cookie", refreshCookie);
@@ -41,10 +41,7 @@ const legacySession = async (u, uuid = "legacy-browser") => {
   const time = Date.now();
   const accessToken = jwt.sign({ user: { _id: u.id, email: u.email }, iv }, ctx.env.passwordAccess, { expiresIn: String(21 * MINUTE) });
   const refreshToken = jwt.sign({ _id: u.id, iv, time }, ctx.env.passwordRefresh, { expiresIn: String(30 * 24 * 60 * MINUTE) });
-  await ctx.collections.users.updateOne(
-    { _id: row._id },
-    { $push: { tokens: { token: storedTokenFor(refreshToken, userDataKey(row, process.env.KEY)), uuid, time } } }
-  );
+  await ctx.db.addRefreshToken(u.email, { token: storedTokenFor(refreshToken, userDataKey(row, process.env.KEY)), uuid, time });
   return {
     access: `access-token=${accessToken}`,
     refresh: `refresh-token=${refreshToken}`,

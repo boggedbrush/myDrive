@@ -1,13 +1,11 @@
-import mongoose from "../../../db/connections/mongoose";
 import crypto from "crypto";
-import Thumbnail from "../../../models/thumbnail-model";
+import ThumbnailDB from "../../../db/postgres/thumbnailDB";
+import FileDB from "../../../db/postgres/fileDB";
 import sharp from "sharp";
 import { FileInterface } from "../../../models/file-model";
 import { UserInterface } from "../../../models/user-model";
 import fs from "fs";
 import env from "../../../enviroment/env";
-import { ObjectId } from "mongodb";
-import File from "../../../models/file-model";
 import ffmpeg from "fluent-ffmpeg";
 import { writeSettled } from "../actions/S3-actions";
 import { FilesystemActions } from "../actions/file-system-actions";
@@ -16,6 +14,34 @@ import { getStorageActions } from "../actions/helper-actions";
 import { getFSStoragePath } from "../../../utils/getFSStoragePath";
 
 const storageActions = getStorageActions();
+const thumbnailDB = new ThumbnailDB();
+const fileDB = new FileDB();
+
+/**
+ * Removes a video thumbnail that could not be attached to its file (row
+ * and stored blob), as the image thumbnail path does.
+ */
+export const discardThumbnail = async (
+  user: UserInterface,
+  thumbnailID: string | null,
+  thumbnailFilename: string
+) => {
+  if (thumbnailID) {
+    await thumbnailDB
+      .removeThumbnail(user._id, thumbnailID)
+      .catch((e) => console.log("error removing thumbnail", e));
+  }
+  try {
+    await storageActions.removeChunks(
+      createGenericParams({
+        filePath: getFSStoragePath() + thumbnailFilename,
+        Key: thumbnailFilename,
+      })
+    );
+  } catch (e) {
+    console.log("error removing chunks", e);
+  }
+};
 
 const tempCreateVideoThumbnail = (
   file: FileInterface,
@@ -104,36 +130,31 @@ const tempCreateVideoThumbnail = (
 
     const handleFinish = async () => {
       if (failed) return;
+      let thumbnailID: string | null = null;
       try {
-        const thumbnailModel = new Thumbnail({
+        const thumbnail = await thumbnailDB.createThumbnail({
           name: filename,
           owner: user._id,
           IV: thumbnailIV,
           path: getFSStoragePath() + thumbnailFilename,
           s3ID: thumbnailFilename,
         });
+        thumbnailID = thumbnail._id;
 
-        await thumbnailModel.save();
-        if (!file._id) throw new Error("File has no id");
-        const updatedFile = await File.findOneAndUpdate(
-          {
-            _id: new ObjectId(file._id),
-            "metadata.owner": user._id.toString(),
-          },
-          {
-            $set: {
-              "metadata.hasThumbnail": true,
-              "metadata.thumbnailID": thumbnailModel._id,
-              "metadata.isVideo": true,
-            },
-          },
-          { returnDocument: "after" }
+        const updatedFile = await fileDB.setVideoThumbnail(
+          file._id,
+          user._id,
+          thumbnail._id
         );
 
+        // The file was deleted while its thumbnail was made.
+        if (!updatedFile) throw new Error("Thumbnail Not Set");
+
         await attemptToRemoveTempDirectory();
-        resolve(updatedFile || file);
+        resolve(updatedFile);
       } catch (e) {
         console.log("temp video thumbnail error", e);
+        await discardThumbnail(user, thumbnailID, thumbnailFilename);
         await attemptToRemoveTempDirectory();
         resolve(file);
       }

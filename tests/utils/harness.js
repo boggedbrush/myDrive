@@ -7,13 +7,14 @@
  * test-env.js placed in process.env. It listens on an ephemeral port on
  * 127.0.0.1 and is closed again after the test file.
  *
- * Raw MongoDB collections (by their real names) are used for assertions on
- * stored data, so the assertions do not depend on Mongoose model behaviour.
+ * Stored data is checked through tests/utils/db.js (plain SQL, independent
+ * of the backend's data-access code), available as ctx.db.
  */
 const path = require("path");
 const fs = require("fs");
 const supertest = require("supertest");
 const { registerCleanup } = require("./cleanup");
+const db = require("./db");
 
 const DIST = path.join(__dirname, "..", "..", "dist-backend");
 
@@ -35,13 +36,14 @@ const startApp = async () => {
   const getKey = distRequire("key/get-key").default;
   await getKey();
 
-  // Importing server.js also imports db/connections/mongoose.js, which starts
-  // the connection to MONGODB_URL.
   const { server } = distRequire("server/server").default;
   const env = distRequire("enviroment/env");
-  const mongoose = require("mongoose");
+  const { prepareDatabase } = distRequire("db/postgres/startup");
+  const { closePool } = distRequire("db/postgres/pool");
 
-  await mongoose.connection.asPromise();
+  // As server-start.js: wait for the database and apply the migrations
+  // before accepting requests.
+  await prepareDatabase({ log: () => {} });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 
   registerCleanup(async () => {
@@ -49,27 +51,45 @@ const startApp = async () => {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
     }
-    if (mongoose.connection.readyState === 1) {
-      await mongoose.connection.dropDatabase();
-    }
-    await mongoose.disconnect();
+    await closePool();
   });
 
-  const db = mongoose.connection.db;
   context = {
     server,
     env,
-    mongoose,
+    db,
     storageDir: process.env.FS_DIRECTORY,
-    collections: {
-      users: db.collection("users"),
-      files: db.collection("fs.files"),
-      folders: db.collection("folders"),
-      thumbnails: db.collection("thumbnails"),
-    },
     baseUrl: `http://127.0.0.1:${server.address().port}`,
   };
   return context;
+};
+
+/**
+ * A second, independent instance of the app on the same database: the
+ * backend modules are loaded again (jest.isolateModules), so it has its own
+ * connection pool and its own module state, as a second server process
+ * would. Returns { server, request }.
+ */
+const startSecondInstance = async () => {
+  let modules;
+  jest.isolateModules(() => {
+    modules = {
+      getKey: distRequire("key/get-key").default,
+      server: distRequire("server/server").default.server,
+      pool: distRequire("db/postgres/pool"),
+    };
+  });
+  await modules.getKey();
+  const { server } = modules;
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  registerCleanup(async () => {
+    if (server.listening) {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+    await modules.pool.closePool();
+  });
+  return { server, request: () => supertest(server) };
 };
 
 const request = () => {
@@ -250,6 +270,8 @@ const storedPathFor = (fileDoc) =>
 
 module.exports = {
   startApp,
+  startSecondInstance,
+  db,
   request,
   distRequire,
   cookieHeader,

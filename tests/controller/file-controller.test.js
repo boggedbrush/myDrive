@@ -1,8 +1,7 @@
 const request = require("supertest");
-const mongoose = require("mongoose");
 const harness = require("../utils/harness");
+const db = require("../utils/db");
 const { envFileFix } = require("../utils/db-setup");
-const { ObjectId } = require("mongodb");
 
 let app;
 let env;
@@ -43,11 +42,11 @@ describe("File Controller", () => {
   });
 
   beforeEach(async () => {
-    await mongoose.model("fs.files").deleteMany({});
-    await mongoose.model("Folder").deleteMany({});
+    await db.deleteAllFiles();
+    await db.deleteAllFolders();
 
-    file = await mongoose.model("fs.files").create({
-      _id: new ObjectId("5eb88f29ecb8c9319ddca3c2"),
+    file = await db.insertFile({
+      _id: "5eb88f29ecb8c9319ddca3c2",
       filename: "test.txt",
       uploadDate: new Date(),
       length: 10000,
@@ -62,8 +61,8 @@ describe("File Controller", () => {
       },
     });
 
-    file2 = await mongoose.model("fs.files").create({
-      _id: new ObjectId("4eb88f29ecb8c9319ddca3c2"),
+    file2 = await db.insertFile({
+      _id: "4eb88f29ecb8c9319ddca3c2",
       filename: "test.txt2",
       uploadDate: new Date(),
       length: 10000,
@@ -133,9 +132,7 @@ describe("File Controller", () => {
       expect(fileResponse.status).toBe(200);
       expect(fileResponse.body.filename).toBe("newname.txt");
 
-      const fileDbCheck = await mongoose.model("fs.files").findOne({
-        _id: file._id,
-      });
+      const fileDbCheck = await db.file(file._id);
 
       expect(fileDbCheck.filename).toBe("newname.txt");
     });
@@ -151,9 +148,7 @@ describe("File Controller", () => {
       expect(fileResponse.status).toBe(200);
       expect(fileResponse.body.filename).toBe("newname.txt");
 
-      const fileDbCheck = await mongoose.model("fs.files").findOne({
-        _id: file2._id,
-      });
+      const fileDbCheck = await db.file(file2._id);
 
       expect(fileDbCheck.filename).toBe("newname.txt");
     });
@@ -245,9 +240,7 @@ describe("File Controller", () => {
 
       expect(fileResponse.status).toBe(200);
 
-      const fileDbCheck = await mongoose.model("fs.files").findOne({
-        _id: file._id,
-      });
+      const fileDbCheck = await db.file(file._id);
 
       expect(fileDbCheck.metadata.trashed).toBe(true);
     });
@@ -261,9 +254,7 @@ describe("File Controller", () => {
 
       expect(fileResponse.status).toBe(200);
 
-      const fileDbCheck = await mongoose.model("fs.files").findOne({
-        _id: file2._id,
-      });
+      const fileDbCheck = await db.file(file2._id);
 
       expect(fileDbCheck.metadata.trashed).toBe(true);
     });
@@ -309,9 +300,7 @@ describe("File Controller", () => {
 
   describe("Restore file: PATCH /file-service/restore", () => {
     test("Should restore file", async () => {
-      await mongoose
-        .model("fs.files")
-        .updateOne({ _id: file._id }, { $set: { "metadata.trashed": true } });
+      await db.updateFile(file._id, { "metadata.trashed": true });
 
       const fileResponse = await request(app)
         .patch(`/file-service/restore`)
@@ -323,16 +312,12 @@ describe("File Controller", () => {
       expect(fileResponse.status).toBe(200);
       expect(fileResponse.body.metadata.trashed).toBe(null);
 
-      const fileDbCheck = await mongoose.model("fs.files").findOne({
-        _id: file._id,
-      });
+      const fileDbCheck = await db.file(file._id);
 
       expect(fileDbCheck.metadata.trashed).toBe(null);
     });
     test("Should restore user 2's file", async () => {
-      await mongoose
-        .model("fs.files")
-        .updateOne({ _id: file2._id }, { $set: { "metadata.trashed": true } });
+      await db.updateFile(file2._id, { "metadata.trashed": true });
 
       const fileResponse = await request(app)
         .patch(`/file-service/restore`)
@@ -344,9 +329,7 @@ describe("File Controller", () => {
       expect(fileResponse.status).toBe(200);
       expect(fileResponse.body.metadata.trashed).toBe(null);
 
-      const fileDbCheck = await mongoose.model("fs.files").findOne({
-        _id: file2._id,
-      });
+      const fileDbCheck = await db.file(file2._id);
 
       expect(fileDbCheck.metadata.trashed).toBe(null);
     });
@@ -398,9 +381,7 @@ describe("File Controller", () => {
 
       expect(fileResponse.status).toBe(200);
 
-      const fileDbCheck = await mongoose.model("fs.files").findOne({
-        _id: file._id,
-      });
+      const fileDbCheck = await db.file(file._id);
 
       expect(fileDbCheck.metadata.link).toBeTruthy();
       expect(fileDbCheck.metadata.linkType).toBe("public");
@@ -412,9 +393,7 @@ describe("File Controller", () => {
 
       expect(fileResponse.status).toBe(200);
 
-      const fileDbCheck = await mongoose.model("fs.files").findOne({
-        _id: file2._id,
-      });
+      const fileDbCheck = await db.file(file2._id);
 
       expect(fileDbCheck.metadata.link).toBeTruthy();
       expect(fileDbCheck.metadata.linkType).toBe("public");
@@ -450,9 +429,7 @@ describe("File Controller", () => {
 
       expect(fileResponse.status).toBe(200);
 
-      const fileDbCheck = await mongoose.model("fs.files").findOne({
-        _id: file._id,
-      });
+      const fileDbCheck = await db.file(file._id);
 
       expect(fileDbCheck.metadata.link).toBeTruthy();
       expect(fileDbCheck.metadata.linkType).toBe("one");
@@ -464,9 +441,7 @@ describe("File Controller", () => {
 
       expect(fileResponse.status).toBe(200);
 
-      const fileDbCheck = await mongoose.model("fs.files").findOne({
-        _id: file2._id,
-      });
+      const fileDbCheck = await db.file(file2._id);
 
       expect(fileDbCheck.metadata.link).toBeTruthy();
       expect(fileDbCheck.metadata.linkType).toBe("one");
@@ -496,12 +471,7 @@ describe("File Controller", () => {
 
   describe("Make private file: PATCH /file-service/remove-link/:id", () => {
     test("Should make file private", async () => {
-      await mongoose
-        .model("fs.files")
-        .updateOne(
-          { _id: file._id },
-          { $set: { "metadata.link": "test", "metadata.linkType": "public" } }
-        );
+      await db.updateFile(file._id, { "metadata.link": "test", "metadata.linkType": "public" });
 
       const fileResponse = await request(app)
         .patch(`/file-service/remove-link/${file._id}`)
@@ -509,20 +479,13 @@ describe("File Controller", () => {
 
       expect(fileResponse.status).toBe(200);
 
-      const fileDbCheck = await mongoose.model("fs.files").findOne({
-        _id: file._id,
-      });
+      const fileDbCheck = await db.file(file._id);
 
       expect(fileDbCheck.metadata.link).toBeFalsy();
       expect(fileDbCheck.metadata.linkType).toBeFalsy();
     });
     test("Should make user 2's file private", async () => {
-      await mongoose
-        .model("fs.files")
-        .updateOne(
-          { _id: file2._id },
-          { $set: { "metadata.link": "test", "metadata.linkType": "public" } }
-        );
+      await db.updateFile(file2._id, { "metadata.link": "test", "metadata.linkType": "public" });
 
       const fileResponse = await request(app)
         .patch(`/file-service/remove-link/${file2._id}`)
@@ -530,9 +493,7 @@ describe("File Controller", () => {
 
       expect(fileResponse.status).toBe(200);
 
-      const fileDbCheck = await mongoose.model("fs.files").findOne({
-        _id: file2._id,
-      });
+      const fileDbCheck = await db.file(file2._id);
 
       expect(fileDbCheck.metadata.link).toBeFalsy();
       expect(fileDbCheck.metadata.linkType).toBeFalsy();
@@ -596,12 +557,7 @@ describe("File Controller", () => {
 
       const tempToken = makePublicResponse.body.token;
 
-      await mongoose
-        .model("fs.files")
-        .updateOne(
-          { _id: file._id },
-          { $set: { "metadata.link": null, "metadata.linkType": null } }
-        );
+      await db.updateFile(file._id, { "metadata.link": null, "metadata.linkType": null });
 
       const fileResponse = await request(app)
         .get(`/file-service/public/info/${file._id}/${tempToken}`)
@@ -635,9 +591,7 @@ describe("File Controller", () => {
 
       expect(fileResponse.status).toBe(200);
 
-      const fileDbCheck = await mongoose.model("fs.files").findOne({
-        _id: file._id,
-      });
+      const fileDbCheck = await db.file(file._id);
 
       expect(fileDbCheck.metadata.parent).toBe(folderId);
       expect(fileDbCheck.metadata.parentList).toBe(`/,${folderId}`);
@@ -665,9 +619,7 @@ describe("File Controller", () => {
 
       expect(fileResponse.status).toBe(200);
 
-      const fileDbCheck = await mongoose.model("fs.files").findOne({
-        _id: file2._id,
-      });
+      const fileDbCheck = await db.file(file2._id);
 
       expect(fileDbCheck.metadata.parent).toBe(folderId);
       expect(fileDbCheck.metadata.parentList).toBe(`/,${folderId}`);
@@ -867,8 +819,8 @@ describe("File Controller", () => {
 
       expect(folderResponse.status).toBe(201);
 
-      await mongoose.model("fs.files").create({
-        _id: new ObjectId("5eb88f29ecb8c9319ddca3c3"),
+      await db.insertFile({
+        _id: "5eb88f29ecb8c9319ddca3c3",
         filename: "test2.txt",
         uploadDate: new Date(),
         length: 10001,
@@ -918,8 +870,8 @@ describe("File Controller", () => {
 
       expect(folderResponse.status).toBe(201);
 
-      await mongoose.model("fs.files").create({
-        _id: new ObjectId("5eb88f29ecb8c9319ddca3c3"),
+      await db.insertFile({
+        _id: "5eb88f29ecb8c9319ddca3c3",
         filename: "test2.txt",
         uploadDate: new Date(),
         length: 10001,
@@ -959,8 +911,8 @@ describe("File Controller", () => {
       expect(fileResponse.status).toBe(401);
     });
     test("Should return files in descending date order/default order", async () => {
-      const file2 = await mongoose.model("fs.files").create({
-        _id: new ObjectId("5eb88f29ecb8c9319ddca3c3"),
+      const file2 = await db.insertFile({
+        _id: "5eb88f29ecb8c9319ddca3c3",
         filename: "test2.txt",
         uploadDate: new Date(),
         length: 10001,
@@ -992,8 +944,8 @@ describe("File Controller", () => {
       expect(fileResponse2.body[1].filename).toBe(file.filename);
     });
     test("Should return files in ascending date order", async () => {
-      const file2 = await mongoose.model("fs.files").create({
-        _id: new ObjectId("5eb88f29ecb8c9319ddca3c3"),
+      const file2 = await db.insertFile({
+        _id: "5eb88f29ecb8c9319ddca3c3",
         filename: "test2.txt",
         uploadDate: new Date(),
         length: 10001,
@@ -1017,8 +969,8 @@ describe("File Controller", () => {
       expect(fileResponse.body[1].filename).toBe(file2.filename);
     });
     test("Should return files in descending alphabetical order", async () => {
-      const file2 = await mongoose.model("fs.files").create({
-        _id: new ObjectId("5eb88f29ecb8c9319ddca3c3"),
+      const file2 = await db.insertFile({
+        _id: "5eb88f29ecb8c9319ddca3c3",
         filename: "a.txt",
         uploadDate: new Date(),
         length: 10001,
@@ -1042,8 +994,8 @@ describe("File Controller", () => {
       expect(fileResponse.body[1].filename).toBe(file2.filename);
     });
     test("Should return files in ascending alphabetical order", async () => {
-      const file2 = await mongoose.model("fs.files").create({
-        _id: new ObjectId("5eb88f29ecb8c9319ddca3c3"),
+      const file2 = await db.insertFile({
+        _id: "5eb88f29ecb8c9319ddca3c3",
         filename: "a.txt",
         uploadDate: new Date(),
         length: 10001,
@@ -1075,8 +1027,8 @@ describe("File Controller", () => {
           parent: "/",
         });
 
-      await mongoose.model("fs.files").create({
-        _id: new ObjectId("5eb88f29ecb8c9319ddca3c3"),
+      await db.insertFile({
+        _id: "5eb88f29ecb8c9319ddca3c3",
         filename: "a.txt",
         uploadDate: new Date(),
         length: 10001,
@@ -1116,8 +1068,8 @@ describe("File Controller", () => {
           parent: "/",
         });
 
-      const file2 = await mongoose.model("fs.files").create({
-        _id: new ObjectId("5eb88f29ecb8c9319ddca3c3"),
+      const file2 = await db.insertFile({
+        _id: "5eb88f29ecb8c9319ddca3c3",
         filename: "a.txt",
         uploadDate: new Date(),
         length: 10001,
@@ -1140,8 +1092,8 @@ describe("File Controller", () => {
           parent: "/",
         });
 
-      await mongoose.model("fs.files").create({
-        _id: new ObjectId("5eb88f29ecb8c9319ddca3c4"),
+      await db.insertFile({
+        _id: "5eb88f29ecb8c9319ddca3c4",
         filename: "b.txt",
         uploadDate: new Date(),
         length: 10001,
@@ -1165,8 +1117,8 @@ describe("File Controller", () => {
       expect(fileResponse.body[0].filename).toBe(file2.filename);
     });
     test("Should correctly show only file search results", async () => {
-      const file2 = await mongoose.model("fs.files").create({
-        _id: new ObjectId("5eb88f29ecb8c9319ddca3c3"),
+      const file2 = await db.insertFile({
+        _id: "5eb88f29ecb8c9319ddca3c3",
         filename: "a.txt",
         uploadDate: new Date(),
         length: 10001,
@@ -1198,8 +1150,8 @@ describe("File Controller", () => {
           parent: "/",
         });
 
-      await mongoose.model("fs.files").create({
-        _id: new ObjectId("5eb88f29ecb8c9319ddca3c3"),
+      await db.insertFile({
+        _id: "5eb88f29ecb8c9319ddca3c3",
         filename: "test1.txt",
         uploadDate: new Date(),
         length: 10001,
@@ -1230,8 +1182,8 @@ describe("File Controller", () => {
       expect(fileResponse.body.length).toBe(0);
     });
     test("Should correctly show only trashed files", async () => {
-      const file2 = await mongoose.model("fs.files").create({
-        _id: new ObjectId("5eb88f29ecb8c9319ddca3c3"),
+      const file2 = await db.insertFile({
+        _id: "5eb88f29ecb8c9319ddca3c3",
         filename: "a.txt",
         uploadDate: new Date(),
         length: 10001,
@@ -1273,8 +1225,8 @@ describe("File Controller", () => {
 
       expect(folderResponse.status).toBe(201);
 
-      await mongoose.model("fs.files").create({
-        _id: new ObjectId("5eb88f29ecb8c9319ddca3c4"),
+      await db.insertFile({
+        _id: "5eb88f29ecb8c9319ddca3c4",
         filename: "ab.txt",
         uploadDate: new Date(),
         length: 10001,
@@ -1290,8 +1242,8 @@ describe("File Controller", () => {
         },
       });
 
-      const file2 = await mongoose.model("fs.files").create({
-        _id: new ObjectId("5eb88f29ecb8c9319ddca3c3"),
+      const file2 = await db.insertFile({
+        _id: "5eb88f29ecb8c9319ddca3c3",
         filename: "a.txt",
         uploadDate: new Date(),
         length: 10001,
@@ -1318,8 +1270,8 @@ describe("File Controller", () => {
       expect(fileResponse.body[0].filename).toBe(file2.filename);
     });
     test("Should only return files that belong to the user", async () => {
-      await mongoose.model("fs.files").create({
-        _id: new ObjectId("5eb88f29ecb8c9319ddca3c3"),
+      await db.insertFile({
+        _id: "5eb88f29ecb8c9319ddca3c3",
         filename: "a.txt",
         uploadDate: new Date(),
         length: 10001,
@@ -1343,12 +1295,7 @@ describe("File Controller", () => {
       expect(fileResponse.body[0].filename).toBe(file.filename);
     });
     test("Should not return file that is processing", async () => {
-      await mongoose
-        .model("fs.files")
-        .updateOne(
-          { _id: file._id },
-          { $set: { "metadata.processingFile": true } }
-        );
+      await db.updateFile(file._id, { "metadata.processingFile": true });
 
       const fileResponse2 = await request(app)
         .get(`/file-service/list`)
@@ -1409,8 +1356,8 @@ describe("File Controller", () => {
           parent: folderResponse.body._id,
         });
 
-      await mongoose.model("fs.files").create({
-        _id: new ObjectId("5eb88f29ecb8c9319ddca3c4"),
+      await db.insertFile({
+        _id: "5eb88f29ecb8c9319ddca3c4",
         filename: "test3.txt",
         uploadDate: new Date(),
         length: 10001,
@@ -1453,12 +1400,7 @@ describe("File Controller", () => {
       expect(fileResponse.body.folderList.length).toBe(0);
     });
     test("Should not return files that are processing", async () => {
-      await mongoose
-        .model("fs.files")
-        .updateOne(
-          { _id: file._id },
-          { $set: { "metadata.processingFile": true } }
-        );
+      await db.updateFile(file._id, { "metadata.processingFile": true });
       const fileResponse = await request(app)
         .get(`/file-service/suggested-list?search=test`)
         .set("Cookie", authToken);
@@ -1467,9 +1409,7 @@ describe("File Controller", () => {
       expect(fileResponse.body.fileList.length).toBe(0);
     });
     test("Should not return items that are trashed", async () => {
-      await mongoose
-        .model("fs.files")
-        .updateOne({ _id: file._id }, { $set: { "metadata.trashed": true } });
+      await db.updateFile(file._id, { "metadata.trashed": true });
 
       const folderResponse = await request(app)
         .post("/folder-service/create")
@@ -1481,12 +1421,7 @@ describe("File Controller", () => {
 
       expect(folderResponse.status).toBe(201);
 
-      await mongoose
-        .model("Folder")
-        .updateOne(
-          { _id: folderResponse.body._id },
-          { $set: { trashed: true } }
-        );
+      await db.updateFolder(folderResponse.body._id, { trashed: true });
 
       const fileResponse = await request(app)
         .get(`/file-service/suggested-list?search=test`)
@@ -1497,8 +1432,8 @@ describe("File Controller", () => {
       expect(fileResponse.body.folderList.length).toBe(0);
     });
     test("Should only return trashed items", async () => {
-      const file2 = await mongoose.model("fs.files").create({
-        _id: new ObjectId("5eb88f29ecb8c9319ddca3c4"),
+      const file2 = await db.insertFile({
+        _id: "5eb88f29ecb8c9319ddca3c4",
         filename: "test2.txt",
         uploadDate: new Date(),
         length: 10001,
@@ -1532,12 +1467,7 @@ describe("File Controller", () => {
           parent: "/",
         });
 
-      await mongoose
-        .model("Folder")
-        .updateOne(
-          { _id: folderResponse2.body._id },
-          { $set: { trashed: true } }
-        );
+      await db.updateFolder(folderResponse2.body._id, { trashed: true });
 
       const fileResponse = await request(app)
         .get(`/file-service/suggested-list?search=test&trashMode=true`)
@@ -1552,8 +1482,8 @@ describe("File Controller", () => {
       );
     });
     test("Should only reutrn moedia items", async () => {
-      const file2 = await mongoose.model("fs.files").create({
-        _id: new ObjectId("5eb88f29ecb8c9319ddca3c4"),
+      const file2 = await db.insertFile({
+        _id: "5eb88f29ecb8c9319ddca3c4",
         filename: "test2.txt",
         uploadDate: new Date(),
         length: 10001,

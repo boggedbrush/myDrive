@@ -1,13 +1,15 @@
-import mongoose from "mongoose";
-import User from "../../models/user-model";
+import { lockKey, query, takeLock } from "../../db/postgres/pool";
+import UserDB from "../../db/postgres/userDB";
+
+const userDB = new UserDB();
 
 /**
  * Sessions.
  *
  * Each login (or account creation, email verification, password change)
  * starts a session with a random id, `sid`. The sid is in the access token,
- * in the refresh token's stored entry (user.tokens[].sid) and in the video
- * tokens issued from it (user.tempTokens[].sid). An access token is only
+ * in the refresh token's stored entry (refresh_tokens.sid) and in the video
+ * tokens issued from it (video_tokens.sid). An access token is only
  * accepted while an entry with its sid exists, so logging out (one session)
  * or logging out everywhere, a password change or a reset (all sessions)
  * take effect at once instead of when the 20-minute access token expires.
@@ -41,40 +43,43 @@ export type AccessTokenPayload = {
   };
 };
 
-type SessionState = {
-  tokens?: { sid?: string }[];
+export type SessionState = {
+  hasSession: boolean;
   tokensValidAfter?: number;
 } | null;
-
-/** Projection for loading only what isSessionActive needs. */
-export const sessionProjection = (sid: string | undefined) =>
-  sid
-    ? { tokensValidAfter: 1, tokens: { $elemMatch: { sid } } }
-    : { tokensValidAfter: 1 };
 
 export const isSessionActive = (
   state: SessionState,
   payload: AccessTokenPayload
 ) => {
   if (!state) return false;
-  if (payload.sid) {
-    return !!state.tokens?.some((token) => token.sid === payload.sid);
-  }
+  if (payload.sid) return state.hasSession;
   // Issued before sessions had ids.
   if (!state.tokensValidAfter) return true;
   return (payload.iat || 0) * 1000 >= state.tokensValidAfter;
 };
 
-/** Ends one session: its refresh entries and its video tokens. */
-export const revokeSession = async (
-  userID: mongoose.Types.ObjectId | string,
-  sid: string
-) => {
-  await User.updateOne(
-    { _id: userID },
-    { $pull: { tokens: { sid }, tempTokens: { sid } } }
-  );
+/**
+ * Lock order for a user's sessions. Transactions that change a user's
+ * refresh entries take, in this order: the user's "refresh" advisory lock,
+ * then the user's row, then refresh_tokens rows. A refresh locks the row
+ * with FOR KEY SHARE (what inserting its new entry takes anyway); logout
+ * everywhere, password change and password reset lock it FOR UPDATE. Taken
+ * in any other order, a refresh and one of those could each wait for a lock
+ * the other holds (a deadlock, answered with a 500).
+ */
+export const lockUserSessions = (userID: string) =>
+  takeLock(lockKey("refresh", String(userID)));
+
+/** The locks a refresh takes before it reads or writes refresh entries. */
+export const lockForRefresh = async (userID: string) => {
+  await lockUserSessions(userID);
+  await query("SELECT 1 FROM users WHERE id = $1 FOR KEY SHARE", [userID]);
 };
+
+/** Ends one session: its refresh entries and its video tokens. */
+export const revokeSession = (userID: string, sid: string) =>
+  userDB.revokeSession(String(userID), sid);
 
 /**
  * Marks the presented refresh entry as used (and gives a pre-session entry
@@ -82,33 +87,29 @@ export const revokeSession = async (
  * entries of the session that were rotated before the grace period, so the
  * list stays short. Returns false if the presented entry no longer exists
  * (the session ended meanwhile); then no new token may be issued.
+ *
+ * Runs in the caller's transaction, which holds the locks of
+ * lockForRefresh.
  */
 export const rotateRefreshEntry = async (
-  userID: mongoose.Types.ObjectId | string,
+  userID: string,
   encryptedToken: string,
   sid: string
 ) => {
   const now = Date.now();
-  const result = await User.updateOne(
-    { _id: userID, "tokens.token": encryptedToken },
-    { $set: { "tokens.$[live].rotatedAt": now, "tokens.$[live].sid": sid } },
-    {
-      arrayFilters: [
-        {
-          "live.rotatedAt": { $exists: false },
-          $or: [{ "live.token": encryptedToken }, { "live.sid": sid }],
-        },
-      ],
-    }
+  const presented = await query(
+    "SELECT 1 FROM refresh_tokens WHERE user_id = $1 AND token = $2 LIMIT 1",
+    [userID, encryptedToken]
   );
-  if (result.matchedCount === 0) return false;
-  await User.updateOne(
-    { _id: userID },
-    {
-      $pull: {
-        tokens: { sid, rotatedAt: { $lt: now - ROTATION_GRACE_MS } },
-      },
-    }
+  if (!presented.rows.length) return false;
+  await query(
+    `UPDATE refresh_tokens SET rotated_at = $4, sid = $3
+      WHERE user_id = $1 AND rotated_at IS NULL AND (token = $2 OR sid = $3)`,
+    [userID, encryptedToken, sid, now]
+  );
+  await query(
+    "DELETE FROM refresh_tokens WHERE user_id = $1 AND sid = $2 AND rotated_at < $3",
+    [userID, sid, now - ROTATION_GRACE_MS]
   );
   return true;
 };

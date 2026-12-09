@@ -29,10 +29,10 @@ beforeAll(async () => {
   configureSdkEndpoint(s3.endpoint);
   ctx = await harness.startApp();
   user = await harness.createUser({ email: "s3@example.com" });
-  userKey = userDataKey(await ctx.collections.users.findOne({ email: user.email }), process.env.KEY);
+  userKey = userDataKey(await ctx.db.user(user.email), process.env.KEY);
 });
 
-const fileDoc = (id) => ctx.collections.files.findOne({ _id: new ctx.mongoose.Types.ObjectId(id) });
+const fileDoc = (id) => ctx.db.file(id);
 
 describe("upload and download through S3", () => {
   test.each([0, 17, 3 * 1024 * 1024 + 5])("%d bytes round-trip; the object is the encrypted blob", async (size) => {
@@ -178,9 +178,9 @@ describe("failures and cleanup on S3", () => {
     const up = await uploadFile(user.cookie, { name: "thumbless.png", data: png });
     const doc = await fileDoc(up.body._id);
     expect(doc.metadata.hasThumbnail).toBe(true);
-    const thumbDoc = await ctx.collections.thumbnails.findOne({ _id: new ctx.mongoose.Types.ObjectId(doc.metadata.thumbnailID) });
+    const thumbDoc = await ctx.db.thumbnail(doc.metadata.thumbnailID);
     await s3.deleteObject(thumbDoc.s3ID);
-    await ctx.collections.thumbnails.deleteOne({ _id: thumbDoc._id });
+    await ctx.db.deleteThumbnail(thumbDoc._id);
     const res = await request().delete("/file-service/remove").set("Cookie", user.cookie).send({ id: up.body._id });
     expect(res.status).toBe(200);
     expect(await s3.getObject(doc.metadata.s3ID)).toBeNull();
@@ -210,7 +210,7 @@ describe("failures and cleanup on S3", () => {
     await patch("/folder-service/trash", { id: mid._id });
     expect((await fileDoc(b.body._id)).metadata.trashed).toBe(true);
     await patch("/folder-service/restore", { id: mid._id });
-    const restored = await ctx.collections.folders.findOne({ _id: new ctx.mongoose.Types.ObjectId(mid._id) });
+    const restored = await ctx.db.folder(mid._id);
     expect(restored.parent).toBe(top._id);
     expect((await fileDoc(b.body._id)).metadata.trashed).toBeNull();
 
@@ -232,7 +232,7 @@ describe("thumbnails and deletion on S3", () => {
       const d = await fileDoc(up.body._id);
       return d.metadata.hasThumbnail ? d : null;
     });
-    const thumbDoc = await ctx.collections.thumbnails.findOne({ _id: new ctx.mongoose.Types.ObjectId(doc.metadata.thumbnailID) });
+    const thumbDoc = await ctx.db.thumbnail(doc.metadata.thumbnailID);
     const thumbObject = await s3.getObject(thumbDoc.s3ID);
     expect(thumbObject).not.toBeNull();
     const meta = await sharp(decryptBlob(thumbObject, userKey, thumbDoc.IV)).metadata();

@@ -3,8 +3,10 @@
  *
  * tests/fixtures/stored-data-v4/data holds a database dump and encrypted
  * storage blobs written by the 4.0.2 backend (see generate.js there), with
- * the test-only secrets in secrets.json. These tests load them into a fresh
- * database and storage directory and use them through the real app.
+ * the test-only secrets in secrets.json. These tests load the dump into a
+ * fresh PostgreSQL database through the 4.x importer (the code path of
+ * `npm run import:mongo`, backend/import), copy the blobs into a fresh
+ * storage directory, and use them through the real app.
  *
  * If a test here fails after a change, the change breaks existing
  * installations' data or sessions. Fix the change; never regenerate the
@@ -37,15 +39,17 @@ let ctx;
 const plaintextOf = (fileKey) =>
   fs.readFileSync(path.join(DATA_DIR, manifest.files[fileKey].plaintext));
 
-const loadFixtures = async () => {
-  const dump = EJSON.parse(fs.readFileSync(path.join(DATA_DIR, "database.json"), "utf8"), {
+const readDump = () =>
+  EJSON.parse(fs.readFileSync(path.join(DATA_DIR, "database.json"), "utf8"), {
     relaxed: false,
   });
-  const db = ctx.mongoose.connection.db;
-  for (const [name, docs] of Object.entries(dump)) {
-    await db.collection(name).deleteMany({});
-    if (docs.length) await db.collection(name).insertMany(docs);
-  }
+
+let lastImport;
+const loadFixtures = async () => {
+  const { importDocuments, documentSource } = harness.distRequire("import/importer");
+  const { getPool } = harness.distRequire("db/postgres/pool");
+  await ctx.db.query("TRUNCATE users, refresh_tokens, video_tokens, folders, thumbnails, files");
+  lastImport = await importDocuments(getPool(), documentSource(readDump(), "database.json"));
   for (const name of fs.readdirSync(ctx.storageDir)) {
     fs.rmSync(path.join(ctx.storageDir, name));
   }
@@ -82,25 +86,47 @@ describe("fixture integrity", () => {
   });
 
   test("collections are the ones the backend uses, with the expected document counts", async () => {
-    const c = ctx.collections;
-    expect(await c.users.countDocuments()).toBe(1);
-    expect(await c.files.countDocuments()).toBe(Object.keys(manifest.files).length);
-    expect(await c.folders.countDocuments()).toBe(2);
-    expect(await c.thumbnails.countDocuments()).toBe(1);
+    // The dump's collections, imported into the tables that replace them.
+    const dump = readDump();
+    expect(Object.keys(dump).sort()).toEqual(["folders", "fs.files", "thumbnails", "users"]);
+    expect(await ctx.db.query("SELECT 1 FROM users")).toHaveLength(1);
+    expect(await ctx.db.countFiles({})).toBe(Object.keys(manifest.files).length);
+    expect(await ctx.db.countFolders({})).toBe(2);
+    expect(await ctx.db.countThumbnails()).toBe(1);
+  });
+
+  test("the import keeps every id and has nothing to repair or leave out", async () => {
+    expect(lastImport.committed).toBe(true);
+    expect(lastImport.report.warnings).toEqual([]);
+    expect(lastImport.report.errors).toEqual([]);
+    const dump = readDump();
+    const ids = (docs) => docs.map((d) => d._id.toHexString()).sort();
+    expect((await ctx.db.query("SELECT id FROM users ORDER BY id")).map((r) => r.id)).toEqual(ids(dump.users));
+    expect((await ctx.db.findFiles({})).map((f) => f._id).sort()).toEqual(ids(dump["fs.files"]));
+    expect((await ctx.db.findFolders({})).map((f) => f._id).sort()).toEqual(ids(dump.folders));
+    expect([(await ctx.db.anyThumbnail())._id]).toEqual(ids(dump.thumbnails));
+    for (const file of Object.values(manifest.files)) {
+      expect((await ctx.db.file(file.id)).filename).toBe(file.filename);
+    }
+    const { verifyImport, documentSource } = harness.distRequire("import/importer");
+    const { getPool } = harness.distRequire("db/postgres/pool");
+    const verified = await verifyImport(getPool(), documentSource(dump));
+    expect(verified.mismatches).toEqual([]);
+    expect(verified.ok).toBe(true);
   });
 });
 
 describe("stored format matches the reference description (no app code involved)", () => {
   test("every stored blob decrypts to its plaintext with the user's wrapped key", async () => {
-    const userDoc = await ctx.collections.users.findOne({ email: manifest.user.email });
+    const userDoc = await ctx.db.user(manifest.user.email);
     const key = userDataKey(userDoc, secrets.KEY);
     expect(key.length).toBe(32);
     for (const [fileKey, file] of Object.entries(manifest.files)) {
-      const doc = await ctx.collections.files.findOne({ _id: new ctx.mongoose.Types.ObjectId(file.id) });
+      const doc = await ctx.db.file(file.id);
       const blob = fs.readFileSync(harness.storedPathFor(doc));
       expect({ fileKey, ok: decryptBlob(blob, key, doc.metadata.IV).equals(plaintextOf(fileKey)) }).toEqual({ fileKey, ok: true });
     }
-    const thumbDoc = await ctx.collections.thumbnails.findOne({});
+    const thumbDoc = await ctx.db.anyThumbnail();
     const thumbBlob = fs.readFileSync(path.join(ctx.storageDir, path.basename(thumbDoc.path)));
     expect(
       decryptBlob(thumbBlob, key, thumbDoc.IV).equals(fs.readFileSync(path.join(DATA_DIR, manifest.thumbnail.plaintext)))
@@ -108,7 +134,7 @@ describe("stored format matches the reference description (no app code involved)
   });
 
   test("the stored session token is the encrypted refresh JWT", async () => {
-    const userDoc = await ctx.collections.users.findOne({ email: manifest.user.email });
+    const userDoc = await ctx.db.user(manifest.user.email);
     const key = userDataKey(userDoc, secrets.KEY);
     expect(userDoc.tokens.map((t) => t.token)).toContain(storedTokenFor(manifest.session.refreshToken, key));
     expect(userDoc.tokens[0].uuid).toBe(manifest.session.uuid);
@@ -123,7 +149,7 @@ describe("the current app opens the stored data", () => {
       .send({ email: manifest.user.email, password: manifest.user.password });
     expect(res.status).toBe(200);
     expect(res.body.user.email).toBe(manifest.user.email);
-    expect(res.body.user._id).toBe((await ctx.collections.users.findOne({}))._id.toString());
+    expect(res.body.user._id).toBe((await ctx.db.anyUser())._id.toString());
     const wrong = await request()
       .post("/user-service/login")
       .send({ email: manifest.user.email, password: "not-the-password" });
@@ -279,14 +305,14 @@ describe("changing stored data with the current app", () => {
     }
     // The re-wrapped key is still the same data key.
     const before = EJSON.parse(fs.readFileSync(path.join(DATA_DIR, "database.json"), "utf8")).users[0];
-    const after = await ctx.collections.users.findOne({});
+    const after = await ctx.db.anyUser();
     expect(userDataKey(after, secrets.KEY).equals(userDataKey(before, secrets.KEY))).toBe(true);
   });
 
   test("deleting the stored image removes its blob and its thumbnail blob", async () => {
     const cookie = await loginFixtureUser();
-    const doc = await ctx.collections.files.findOne({ _id: new ctx.mongoose.Types.ObjectId(manifest.files.picture.id) });
-    const thumbDoc = await ctx.collections.thumbnails.findOne({});
+    const doc = await ctx.db.file(manifest.files.picture.id);
+    const thumbDoc = await ctx.db.anyThumbnail();
     const blob = harness.storedPathFor(doc);
     const thumbBlob = path.join(ctx.storageDir, path.basename(thumbDoc.path));
     expect(fs.existsSync(blob) && fs.existsSync(thumbBlob)).toBe(true);
@@ -294,7 +320,7 @@ describe("changing stored data with the current app", () => {
     expect(res.status).toBe(200);
     expect(fs.existsSync(blob)).toBe(false);
     expect(fs.existsSync(thumbBlob)).toBe(false);
-    expect(await ctx.collections.thumbnails.countDocuments()).toBe(0);
-    expect(await ctx.collections.files.countDocuments({ _id: doc._id })).toBe(0);
+    expect(await ctx.db.countThumbnails()).toBe(0);
+    expect(await ctx.db.countFiles({ _id: doc._id })).toBe(0);
   });
 });

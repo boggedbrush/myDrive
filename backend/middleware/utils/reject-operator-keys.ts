@@ -2,13 +2,16 @@ import { NextFunction, Request, Response } from "express";
 
 /**
  * Refuses (400) a request whose JSON body or query string holds an object
- * key that starts with "$", at any depth: MongoDB reads such keys as query
- * operators ({"email": {"$ne": null}} matches any user). No route of the
- * API takes such keys, so they only ever come from a crafted request.
+ * key that starts with "$", at any depth. No route of the API takes such
+ * keys, so they only ever come from a crafted request. myDrive 4.x stored
+ * its data in MongoDB, which reads such keys as query operators
+ * ({"email": {"$ne": null}} matches any user); with PostgreSQL every value
+ * reaches the database as a bound parameter and cannot act as an operator,
+ * but the answer to such requests stays what clients have seen so far.
  *
- * This is a second line of defence: every route also validates that the
- * fields it passes to a query are strings (express-validator rules in
- * middleware/), or converts them with String() / new ObjectId().
+ * Request values are otherwise checked where they are used: express-
+ * validator rules in middleware/, and parseId() / requestString() in
+ * db/ids.ts for ids and strings that reach a query.
  */
 const hasOperatorKey = (value: unknown) => {
   const pending: unknown[] = [value];

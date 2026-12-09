@@ -17,10 +17,6 @@ jobs:
     test:
         runs-on: ubuntu-latest
         timeout-minutes: 30
-        env:
-            # Where mongodb-memory-server keeps the mongod binary it downloads
-            # (cached below so it is not fetched on every run).
-            MONGOMS_DOWNLOAD_DIR: ${{ github.workspace }}/.cache/mongodb-binaries
 
         steps:
             - name: Checkout code
@@ -32,12 +28,6 @@ jobs:
                   # Matches the Docker image (node:22-alpine) and engines in package.json.
                   node-version: 22
                   cache: npm
-
-            - name: Cache MongoDB binary for tests
-              uses: actions/cache@v4
-              with:
-                  path: ${{ github.workspace }}/.cache/mongodb-binaries
-                  key: mongodb-binaries-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
             - name: Install dependencies
               run: npm ci
@@ -54,5 +44,8 @@ jobs:
             - name: Build
               run: npm run build
 
+            # The tests start their own PostgreSQL server from the binaries of
+            # the embedded-postgres devDependency (installed by npm ci): no
+            # service container is needed.
             - name: Test
               run: npm test

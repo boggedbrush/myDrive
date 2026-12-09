@@ -23,24 +23,38 @@ services:
         #     - 8080
         env_file:
             - .env.test # Copy .env.example to .env.test or .env and fill in the values
-
-    mongo:
-        image: mongo:8
-        container_name: mongo
-        restart: always
         environment:
-            MONGO_INITDB_ROOT_USERNAME: username
-            MONGO_INITDB_ROOT_PASSWORD: password
+            # The database below. POSTGRES_PASSWORD is read by compose from
+            # .env, or from the file given with --env-file, e.g.
+            #   docker compose --env-file .env.test -f docker-compose-test.yml up --build
+            PGHOST: postgres
+            PGPORT: "5432"
+            PGUSER: mydrive
+            PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD (see .env.example)}
+            PGDATABASE: mydrive
+        depends_on:
+            postgres:
+                condition: service_healthy
+
+    postgres:
+        image: postgres:17-alpine
+        container_name: mydrive-postgres
+        restart: unless-stopped
+        environment:
+            POSTGRES_USER: mydrive
+            POSTGRES_DB: mydrive
+            POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD (see .env.example)}
+        command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=50"]
         expose:
-            - 27017
+            - 5432
         volumes:
-            - db-data:/data/db
+            - db-data:/var/lib/postgresql/data
         healthcheck:
-            test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
-            timeout: 10s
+            test: ["CMD-SHELL", "pg_isready -U mydrive -d mydrive"]
             interval: 10s
+            timeout: 5s
             retries: 10
-            start_period: 10s
+            start_period: 30s
 
 # Use the following volumes section if you want to use named volumes. Useful for development.
 volumes:

@@ -107,7 +107,7 @@ const s3Quiet = async () => {
 };
 
 const objectKeysOfFiles = async () =>
-  (await ctx.collections.files.find({}).toArray()).map((f) => f.metadata.s3ID).sort();
+  (await ctx.db.findFiles({})).map((f) => f.metadata.s3ID).sort();
 
 test("a .png that is not an image is stored without a thumbnail and nothing crashes", async () => {
   const res = await uploadFile(user.cookie, {
@@ -121,7 +121,7 @@ test("a .png that is not an image is stored without a thumbnail and nothing cras
   expect(unhandledErrorEvents).toEqual([]);
   // Only the file's own object: the thumbnail upload left nothing behind.
   expect(await s3.listKeys()).toEqual(await objectKeysOfFiles());
-  expect(await ctx.collections.thumbnails.countDocuments()).toBe(0);
+  expect(await ctx.db.countThumbnails()).toBe(0);
 
   // The server is still serving.
   const down = await harness.getBinary(`/file-service/download/${res.body._id}`, user.cookie);
@@ -141,12 +141,12 @@ test("a .png that is not an image is stored without a thumbnail and nothing cras
 
     expect(unhandledErrorEvents).toEqual([]);
     expect(await s3.listKeys()).toEqual(await objectKeysOfFiles());
-    expect(await ctx.collections.thumbnails.countDocuments()).toBe(0);
+    expect(await ctx.db.countThumbnails()).toBe(0);
   }
 );
 
 test("an upload aborted by the client midway aborts its multipart upload and leaves nothing", async () => {
-  const before = await ctx.collections.files.countDocuments();
+  const before = await ctx.db.countFiles({});
   const { port } = ctx.server.address();
   const boundary = "----abort-boundary";
   const head = [
@@ -185,7 +185,7 @@ test("an upload aborted by the client midway aborts its multipart upload and lea
   await s3Quiet();
 
   expect(unhandledErrorEvents).toEqual([]);
-  expect(await ctx.collections.files.countDocuments()).toBe(before);
+  expect(await ctx.db.countFiles({})).toBe(before);
   expect(await s3.listKeys()).toEqual(await objectKeysOfFiles());
   expect(s3Requests.some((r) => /^POST .*[?&]uploadId=/.test(r))).toBe(false);
 });

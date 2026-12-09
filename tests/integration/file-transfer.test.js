@@ -25,12 +25,11 @@ const MiB = 1024 * 1024;
 beforeAll(async () => {
   ctx = await harness.startApp();
   user = await harness.createUser({ email: "transfer@example.com" });
-  const userDoc = await ctx.collections.users.findOne({ email: user.email });
+  const userDoc = await ctx.db.user(user.email);
   userKey = userDataKey(userDoc, process.env.KEY);
 });
 
-const fileDoc = (id) =>
-  ctx.collections.files.findOne({ _id: new ctx.mongoose.Types.ObjectId(id) });
+const fileDoc = (id) => ctx.db.file(id);
 
 describe("single file upload and download round trip", () => {
   // Busboy is configured with a 2 MiB highWaterMark, so the 2 MiB + 1 and
@@ -73,7 +72,8 @@ describe("single file upload and download round trip", () => {
     expect(doc.metadata.size).toBe(size);
     expect(doc.length).toBe(encryptedSize(size));
     expect(doc.metadata.hasThumbnail).toBe(false);
-    expect(doc.metadata.IV.buffer.length).toBe(16);
+    // Stored as bytea, read as a Buffer (4.x: a BSON Binary, .buffer).
+    expect(Buffer.isBuffer(doc.metadata.IV) && doc.metadata.IV.length).toBe(16);
 
     // Exactly one new blob on disk, encrypted, and decryptable with the
     // reference description of the format.
@@ -141,7 +141,7 @@ describe("single file upload and download round trip", () => {
   test("names stored by earlier versions are left as they are", async () => {
     const upload = await uploadFile(user.cookie, { name: "legacy-name.txt", data: Buffer.from("x") });
     const mangled = Buffer.from("café.txt", "utf8").toString("latin1");
-    await ctx.collections.files.updateOne({ _id: new ctx.mongoose.Types.ObjectId(upload.body._id) }, { $set: { filename: mangled } });
+    await ctx.db.updateFile(upload.body._id, { filename: mangled });
     const list = await request().get("/file-service/list?search=caf").set("Cookie", user.cookie);
     expect(list.body.map((f) => f.filename)).toEqual([mangled]);
   });
@@ -196,7 +196,7 @@ describe("single file upload and download round trip", () => {
       .attach("file", Buffer.from("second"), "multi-b.txt");
     expect(res.status).toBe(400);
     expect(res.text).toBe("Upload one file per request");
-    expect(await ctx.collections.files.countDocuments({ filename: { $in: ["multi-a.txt", "multi-b.txt"] } })).toBe(0);
+    expect(await ctx.db.countFiles({ filename: ["multi-a.txt", "multi-b.txt"] })).toBe(0);
     await harness.waitFor(() => harness.storedFileNames().every((f) => before.has(f)));
   });
 
@@ -250,7 +250,7 @@ describe("single file upload and download round trip", () => {
     await harness.waitFor(() => harness.storedFileNames().some((f) => !before.has(f)));
     socket.destroy();
     await harness.waitFor(() => harness.storedFileNames().every((f) => before.has(f)));
-    expect(await ctx.collections.files.countDocuments({ filename: "aborted.bin" })).toBe(0);
+    expect(await ctx.db.countFiles({ filename: "aborted.bin" })).toBe(0);
   });
   test("upload into a folder records the folder as parent", async () => {
     const folder = await createFolder(user.cookie, "upload-target");
@@ -440,9 +440,7 @@ describe("image thumbnails", () => {
     expect(upload.body.metadata.thumbnailID).toBe(thumbnailID);
     expect(thumbnailID).toMatch(/^[0-9a-f]{24}$/);
 
-    const thumbDoc = await ctx.collections.thumbnails.findOne({
-      _id: new ctx.mongoose.Types.ObjectId(thumbnailID),
-    });
+    const thumbDoc = await ctx.db.thumbnail(thumbnailID);
     expect(String(thumbDoc.owner)).toBe(user.id);
     expect(thumbDoc.name).toBe("picture.png");
     expect(thumbDoc.s3ID).toBe(require("path").basename(thumbDoc.path));
@@ -489,7 +487,7 @@ describe("image thumbnails", () => {
 
   test("a corrupt image gets no thumbnail", async () => {
     const before = new Set(harness.storedFileNames());
-    const thumbsBefore = await ctx.collections.thumbnails.countDocuments({});
+    const thumbsBefore = await ctx.db.countThumbnails();
     const res = await uploadFile(user.cookie, { name: "corrupt-a.jpg", data: Buffer.from("not really a jpeg") });
     expect(res.status).toBe(200);
     // The thumbnail is made before the response; nothing may appear later.
@@ -497,7 +495,7 @@ describe("image thumbnails", () => {
       .waitFor(async () => (await fileDoc(res.body._id)).metadata.hasThumbnail, 1000)
       .then(() => true, () => false);
     expect(attached).toBe(false);
-    expect(await ctx.collections.thumbnails.countDocuments({})).toBe(thumbsBefore);
+    expect(await ctx.db.countThumbnails()).toBe(thumbsBefore);
     // Only the file's own blob was added; the partial thumbnail was removed.
     expect(harness.storedFileNames().filter((f) => !before.has(f))).toEqual([
       require("path").basename((await fileDoc(res.body._id)).metadata.filePath),
@@ -519,7 +517,7 @@ describe("folder upload with nested paths", () => {
   beforeAll(async () => {
     const res = await uploadFolder(user.cookie, entries);
     expect(res.status).toBe(200);
-    folders = await ctx.collections.folders.find({ owner: user.id, name: { $in: ["Album", "sub", "deeper", "other"] } }).toArray();
+    folders = await ctx.db.findFolders({ owner: user.id, name: ["Album", "sub", "deeper", "other"] });
   });
 
   test("creates the folder tree with parents and parentLists", () => {
@@ -539,25 +537,25 @@ describe("folder upload with nested paths", () => {
   test("non-ASCII folder and file names keep their names", async () => {
     const res = await uploadFolder(user.cookie, [{ path: "Données/sous-dossier/über 文件.txt", data: Buffer.from("u") }]);
     expect(res.status).toBe(200);
-    const root = await ctx.collections.folders.findOne({ owner: user.id, name: "Données" });
+    const root = await ctx.db.findFolder({ owner: user.id, name: "Données" });
     expect(root).not.toBeNull();
-    const sub = await ctx.collections.folders.findOne({ owner: user.id, parent: root._id.toString() });
+    const sub = await ctx.db.findFolder({ owner: user.id, parent: root._id.toString() });
     expect(sub.name).toBe("sous-dossier");
-    const doc = await ctx.collections.files.findOne({ "metadata.owner": user.id, "metadata.parent": sub._id.toString() });
+    const doc = await ctx.db.findFile({ owner: user.id, parent: sub._id.toString() });
     expect(doc.filename).toBe("über 文件.txt");
   });
 
   test("a folder upload with an invalid path is a 400 and keeps nothing", async () => {
     const before = new Set(harness.storedFileNames());
-    const foldersBefore = await ctx.collections.folders.countDocuments({ owner: user.id });
+    const foldersBefore = await ctx.db.countFolders({ owner: user.id });
     const res = await uploadFolder(user.cookie, [
       { path: "Good/fine.txt", data: Buffer.from("fine") },
       { path: "no-folder.txt", data: Buffer.from("bad") },
     ]);
     expect(res.status).toBe(400);
     await harness.waitFor(() => harness.storedFileNames().every((f) => before.has(f)));
-    expect(await ctx.collections.folders.countDocuments({ owner: user.id })).toBe(foldersBefore);
-    expect(await ctx.collections.files.countDocuments({ filename: "fine.txt" })).toBe(0);
+    expect(await ctx.db.countFolders({ owner: user.id })).toBe(foldersBefore);
+    expect(await ctx.db.countFiles({ filename: "fine.txt" })).toBe(0);
   });
 
   test("puts each file in its folder and every file round-trips", async () => {
@@ -565,7 +563,7 @@ describe("folder upload with nested paths", () => {
     const expectedParent = { "top.txt": byName.Album, "one.bin": byName.sub, "two.txt": byName.deeper, "three.txt": byName.other };
     for (const entry of entries) {
       const name = entry.path.split("/").pop();
-      const doc = await ctx.collections.files.findOne({ filename: name, "metadata.owner": user.id });
+      const doc = await ctx.db.findFile({ filename: name, owner: user.id });
       expect(doc.metadata.parent).toBe(expectedParent[name]);
       expect(doc.metadata).not.toHaveProperty("processingFile");
       expect(doc.metadata.parentList.split(",").pop()).toBe(expectedParent[name]);
@@ -586,7 +584,7 @@ describe("ZIP download", () => {
       { path: "Zipped/inner/deep/c.txt", data: Buffer.from("C content") },
     ]);
     expect(res.status).toBe(200);
-    const rootFolder = await ctx.collections.folders.findOne({ owner: user.id, name: "Zipped" });
+    const rootFolder = await ctx.db.findFolder({ owner: user.id, name: "Zipped" });
     const loose = await uploadFile(user.cookie, { name: "loose.txt", data: Buffer.from("loose file") });
     tree = { rootFolder, loose: loose.body };
   });
@@ -620,7 +618,7 @@ describe("ZIP download", () => {
   });
 
   test("a folder that is not at the root is zipped with paths from the drive root", async () => {
-    const inner = await ctx.collections.folders.findOne({ owner: user.id, name: "inner", parent: tree.rootFolder._id.toString() });
+    const inner = await ctx.db.findFolder({ owner: user.id, name: "inner", parent: tree.rootFolder._id.toString() });
     const res = await getBinary(`/folder-service/download-zip?folderIDs[]=${inner._id}`, user.cookie);
     expect(res.status).toBe(200);
     const entries = unzip(res.body);

@@ -1,70 +1,72 @@
-import mongoose, { Document } from "mongoose";
+/**
+ * A folder as the services and the HTTP API see it: the document shape of
+ * myDrive 4.x, built from a row of the folders table (see
+ * db/postgres/folderDB.ts). parentList is derived from the folder tree.
+ */
+export interface FolderInterface {
+  _id: string;
+  name: string;
+  /** "/" or the id of the parent folder. */
+  parent: string;
+  owner: string;
+  createdAt: Date;
+  updatedAt: Date;
+  /** ["/", ...ids of the folders above, root first]. */
+  parentList: string[];
+  /** true in the trash; null right after a restore; else missing. */
+  trashed?: boolean | null;
+  trashedAt?: Date;
+  trashedWith?: string;
+  deleting?: string;
+  toJSON(): Record<string, unknown>;
+}
 
-const folderSchema = new mongoose.Schema(
-  {
-    name: {
-      type: String,
-      required: true,
-      validate(value: any) {
-        if (!value || value.length === 0 || value.length >= 256) {
-          throw new Error(
-            "Name is required and length must be greater than 0 and 256 characters max"
-          );
-        }
-      },
-    },
-    parent: {
-      type: String,
-      required: true,
-    },
-    owner: {
-      type: String,
-      required: true,
-    },
-    parentList: {
-      type: Array,
-      required: true,
-    },
-    personalFolder: Boolean,
-    trashed: Boolean,
-    // When the folder was moved to the trash (absent on folders trashed by
-    // myDrive 4.0.x and earlier, and on folders that are not in the trash).
-    trashedAt: Date,
-    // Set when the folder went to the trash because an ancestor folder was
-    // trashed: the id of that folder. Absent on a folder that was trashed
-    // itself (it is then a top-level item of the trash).
-    trashedWith: String,
-    // Set while the folder is being deleted for good (see the same field on
-    // files).
-    deleting: String,
-  },
-  {
-    timestamps: true,
-  }
-);
-
-export interface FolderInterface
-  extends mongoose.Document<mongoose.Types.ObjectId> {
+export class FolderDoc implements FolderInterface {
+  _id: string;
   name: string;
   parent: string;
   owner: string;
   createdAt: Date;
   updatedAt: Date;
   parentList: string[];
-  _doc?: any;
-  personalFolder?: boolean;
-  trashed: boolean | null;
+  trashed?: boolean | null;
   trashedAt?: Date;
   trashedWith?: string;
   deleting?: string;
+
+  constructor(fields: Omit<FolderInterface, "toJSON">) {
+    this._id = fields._id;
+    this.name = fields.name;
+    this.parent = fields.parent;
+    this.owner = fields.owner;
+    this.createdAt = fields.createdAt;
+    this.updatedAt = fields.updatedAt;
+    this.parentList = fields.parentList;
+    if (fields.trashed !== undefined) this.trashed = fields.trashed;
+    if (fields.trashedAt) this.trashedAt = fields.trashedAt;
+    if (fields.trashedWith) this.trashedWith = fields.trashedWith;
+    if (fields.deleting) this.deleting = fields.deleting;
+  }
+
+  /** The response shape of 4.x (without the internal deletion claim). */
+  toJSON() {
+    return {
+      _id: this._id,
+      name: this.name,
+      parent: this.parent,
+      owner: this.owner,
+      parentList: this.parentList,
+      ...(this.trashed ? { trashed: true } : {}),
+      ...(this.trashed === null ? { trashed: null } : {}),
+      ...(this.trashedAt ? { trashedAt: this.trashedAt } : {}),
+      ...(this.trashedWith ? { trashedWith: this.trashedWith } : {}),
+      createdAt: this.createdAt,
+      updatedAt: this.updatedAt,
+      __v: 0,
+    };
+  }
 }
 
-folderSchema.index({ createdAt: 1 }, { background: true });
-folderSchema.index({ owner: 1 }, { background: true });
-folderSchema.index({ trashed: 1 }, { background: true });
-folderSchema.index({ parent: 1 }, { background: true });
-folderSchema.index({ name: 1 }, { background: true });
-
-const Folder = mongoose.model<FolderInterface>("Folder", folderSchema);
-
-export default Folder;
+/** Same rule as the 4.x schema validator (length in UTF-16 code units). */
+export const validFolderName = (name: unknown): name is string =>
+  typeof name === "string" && name.length > 0 && name.length < 256;

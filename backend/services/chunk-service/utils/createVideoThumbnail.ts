@@ -1,15 +1,15 @@
-import mongoose from "../../../db/connections/mongoose";
 import crypto from "crypto";
-import Thumbnail from "../../../models/thumbnail-model";
+import ThumbnailDB from "../../../db/postgres/thumbnailDB";
+import FileDB from "../../../db/postgres/fileDB";
 import sharp from "sharp";
 import { FileInterface } from "../../../models/file-model";
 import { UserInterface } from "../../../models/user-model";
 import fs from "fs";
 import env from "../../../enviroment/env";
-import { ObjectId } from "mongodb";
-import File from "../../../models/file-model";
 import ffmpeg from "fluent-ffmpeg";
-import tempCreateVideoThumbnail from "./tempCreateVideoThumbnail";
+import tempCreateVideoThumbnail, {
+  discardThumbnail,
+} from "./tempCreateVideoThumbnail";
 import { writeSettled } from "../actions/S3-actions";
 import { FilesystemActions } from "../actions/file-system-actions";
 import { createGenericParams } from "./storageHelper";
@@ -17,6 +17,8 @@ import { getStorageActions } from "../actions/helper-actions";
 import { getFSStoragePath } from "../../../utils/getFSStoragePath";
 
 const storageActions = getStorageActions();
+const thumbnailDB = new ThumbnailDB();
+const fileDB = new FileDB();
 
 const attemptToRemoveChunks = async (
   file: FileInterface,
@@ -114,46 +116,31 @@ const createVideoThumbnail = (
       const decryptedReadStream = readStream.pipe(decipher);
 
       const handleFinish = async () => {
+        if (error) return;
+        let thumbnailID: string | null = null;
         try {
-          if (error) return;
-
-          const thumbnailModel = new Thumbnail({
+          const thumbnail = await thumbnailDB.createThumbnail({
             name: filename,
             owner: user._id,
             IV: thumbnailIV,
             path: getFSStoragePath() + thumbnailFilename,
             s3ID: thumbnailFilename,
           });
+          thumbnailID = thumbnail._id;
 
-          await thumbnailModel.save();
-          if (!file._id) {
-            return resolve(file);
-          }
-          const updateFileResponse = await File.updateOne(
-            {
-              _id: new ObjectId(file._id),
-              "metadata.owner": user._id.toString(),
-            },
-            {
-              $set: {
-                "metadata.hasThumbnail": true,
-                "metadata.thumbnailID": thumbnailModel._id,
-                "metadata.isVideo": true,
-              },
-            }
+          const updatedFile = await fileDB.setVideoThumbnail(
+            file._id,
+            user._id,
+            thumbnail._id
           );
-          if (updateFileResponse.modifiedCount === 0) {
-            return resolve(file);
-          }
 
-          const updatedFile = await File.findOne({
-            _id: new ObjectId(file._id),
-            "metadata.owner": user._id.toString(),
-          });
+          // The file was deleted while its thumbnail was made.
+          if (!updatedFile) throw new Error("Thumbnail Not Set");
 
-          resolve(updatedFile || file);
+          resolve(updatedFile);
         } catch (e) {
           console.log("thumbnail error", e);
+          await discardThumbnail(user, thumbnailID, thumbnailFilename);
           resolve(file);
         }
       };

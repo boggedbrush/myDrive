@@ -3,7 +3,8 @@
  *
  * The tests drive the compiled backend in dist-backend (run `npm test`, whose
  * pretest step compiles it). Every test file gets its own throwaway secrets,
- * its own MongoDB database on one shared in-memory server and its own
+ * its own PostgreSQL database on one shared test server (started by
+ * tests/utils/global-setup.js) and its own
  * temporary storage directory (see tests/utils/test-env.js), so no local env
  * file is needed and test files do not depend on each other or on order.
  *

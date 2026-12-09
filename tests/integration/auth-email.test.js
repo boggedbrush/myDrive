@@ -34,7 +34,7 @@ const tokenFromMail = (message, route) => {
   if (!match) throw new Error(`no ${route} link in: ${message.body}`);
   return match[1];
 };
-const userRow = (email) => ctx.collections.users.findOne({ email });
+const userRow = (email) => ctx.db.user(email);
 
 describe("email verification", () => {
   test("account creation sends a verification mail through the configured SMTP server", async () => {

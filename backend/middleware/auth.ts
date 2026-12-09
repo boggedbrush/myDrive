@@ -1,12 +1,10 @@
 import jwt from "jsonwebtoken";
 import env from "../enviroment/env";
 import { Request, Response, NextFunction } from "express";
-import User from "../models/user-model";
-import {
-  AccessTokenPayload,
-  isSessionActive,
-  sessionProjection,
-} from "./utils/session";
+import UserDB from "../db/postgres/userDB";
+import { AccessTokenPayload, isSessionActive } from "./utils/session";
+
+const userDB = new UserDB();
 
 interface RequestType extends Request {
   user?: userAccessType;
@@ -40,9 +38,7 @@ const auth = async (req: RequestType, res: Response, next: NextFunction) => {
     if (!user) throw new Error("No User");
 
     // One indexed read per request: has the session been logged out?
-    const state = await User.findById(user._id, sessionProjection(decoded.sid))
-      .lean()
-      .exec();
+    const state = await userDB.getSessionState(user._id, decoded.sid);
 
     if (!isSessionActive(state, decoded)) throw new Error("No User");
 

@@ -4,9 +4,9 @@ import NotFoundError from "../../../utils/NotFoundError";
 import crypto from "crypto";
 import { createGenericParams } from "./storageHelper";
 import { getStorageActions } from "../actions/helper-actions";
-import FileDB from "../../../db/mongoDB/fileDB";
+import FileDB from "../../../db/postgres/fileDB";
 import NotAuthorizedError from "../../../utils/NotAuthorizedError";
-import UserDB from "../../../db/mongoDB/userDB";
+import UserDB from "../../../db/postgres/userDB";
 import { attachmentDisposition } from "../../../utils/sanitizeFilename";
 import { sendStream } from "./getFileData";
 
@@ -48,7 +48,7 @@ const getPublicFileData = async (
   }
 
   const oneTime = file.metadata.linkType === "one";
-  const key = file._id.toString();
+  const key = file._id;
 
   if (oneTime) {
     if (oneTimeDownloads.has(key)) {

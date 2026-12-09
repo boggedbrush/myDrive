@@ -11,7 +11,7 @@
 <div align="center">
   <h1>☁️ MyDrive</h1>
   <strong>Open Source cloud file storage server (Similar To Google Drive)</strong>
-  <p>Host myDrive on your own server or trusted platform and then access myDrive through your web browser. MyDrive uses mongoDB to store file/folder metadata, and supports multiple databases to store the file chunks, such as Amazon S3, or the Filesystem.</p>
+  <p>Host myDrive on your own server or trusted platform and then access myDrive through your web browser. MyDrive uses PostgreSQL to store file/folder metadata, and supports multiple places to store the encrypted file data, such as Amazon S3, or the Filesystem.</p>
 
   <a href="https://mydrive-storage.com/">Website</a>
   <span> | </span>
@@ -31,6 +31,7 @@
 - [Live demo](#live-demo)
 - [Feature requests/bug reports](#bugs)
 - [Updating from a previous version of myDrive](#updating)
+- [Backups](#backups)
 - [Known issues and future improvments](#known-issues)
 
 <span id="features"></span>
@@ -62,7 +63,7 @@
 - Tailwind CSS 4 and Sass
 - TanStack Query 5, React Router 7 and Redux Toolkit
 - Material Symbols icons, Figtree and Roboto fonts (self-hosted)
-- Node.js, Express and MongoDB
+- Node.js, Express and PostgreSQL
 - Jest
 
 <span id="running"></span>
@@ -76,13 +77,13 @@
 > [!IMPORTANT]
 > Requirements
 > - Docker
-> - MongoDB (optional, comes with `docker-compose.yml`)
+> - PostgreSQL 16 or newer (comes with `docker-compose.yml`)
 
 #### **Docker Compose**
 
 1. Make folder for docker-compose.yml and env file.
 2. Copy [`docker-compose.yml`](./docker-compose.yml) and [`.env.example`](./.env.example) to your directory.
-3. Rename `.env.example` to `.env` and fill in / change the values. The container reads its configuration only from the environment (`env_file` / `environment` in the compose file, `--env-file` / `-e` with `docker run`); an env file under `backend/config/` is not copied into locally built images. Behind a reverse proxy, see the upgrade note on `TRUST_PROXY` below.
+3. Rename `.env.example` to `.env` and fill in / change the values. Set `POSTGRES_PASSWORD` to a long random string (for example the output of `openssl rand -hex 24`): the `postgres` service creates the database with it and myDrive connects with it; `docker compose` refuses to start without it. The container reads its configuration only from the environment (`env_file` / `environment` in the compose file, `--env-file` / `-e` with `docker run`); an env file under `backend/config/` is not copied into locally built images. Behind a reverse proxy, see the upgrade note on `TRUST_PROXY` below.
 4. Run the following command:
 
 ```sh
@@ -119,7 +120,7 @@ Or directly pass in the environment variables
 ```sh
 docker run -d \
   -p 3000:3000 \
-  -e MONGODB_URL=mongodb://127.0.0.1:27017/mydrive \
+  -e DATABASE_URL=postgresql://mydrive:password@db.example.com:5432/mydrive \
   -e DB_TYPE=fs \
   -e PASSWORD_ACCESS=secretaccesspassword \
   -e PASSWORD_REFRESH=secretrefreshpassword \
@@ -142,7 +143,7 @@ docker run -d \
 > [!IMPORTANT]
 > Requirements
 > - Node.js 22.12 or newer
-> - MongoDB (Unless using a service like Atlas)
+> - PostgreSQL 16 or newer, with ICU support and the `pg_trgm` extension (both are part of the official packages and images). The database user must own the database: myDrive creates and updates its tables when it starts.
 > - FFMPEG (Optional, used for video thumbnails)
 > - build-essential package (If using linux)
 
@@ -158,7 +159,11 @@ You can find enviroment variable examples under: <br />
 [`backend/config`](backend/config) -> Backend Enviroment Variables  
 [`src/config`](src/config) -> Frontend Enviroment Variables
 
-Simply remove the .example from the end of the filename, and fill in the values.  
+Simply remove the .example from the end of the filename, and fill in the values. The backend connects to PostgreSQL with `DATABASE_URL` (or the standard `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` variables).
+
+TLS to the database is set with `DATABASE_SSL`: `true` (also `1`, `yes`, `on`, `require`, `verify-full`) encrypts and verifies the server certificate against the system CAs, or against `DATABASE_SSL_CA` (a PEM file) for a private CA; `no-verify` encrypts without checking the certificate (only on a trusted network); empty or `false` means no TLS. Any other value stops the server at startup rather than connecting without TLS. Note that `require` verifies the certificate here, unlike libpq's `sslmode=require`. TLS can instead be set in the URL (`?sslmode=verify-full&sslrootcert=/path/ca.pem`, as node-postgres reads it); then leave `DATABASE_SSL` empty, since the URL's setting would override it and setting both is refused.
+
+Time limits of the database connections, in seconds (`0` turns one off): `DATABASE_CONNECT_TIMEOUT_SECONDS` (opening a connection, default 10), `DATABASE_STATEMENT_TIMEOUT_SECONDS` (one statement, default 300), `DATABASE_LOCK_TIMEOUT_SECONDS` (waiting for a lock, e.g. behind another operation on the same user's folders, default 60) and `DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_SECONDS` (default 60). A request that runs into one fails with a server error and the server keeps running; schema migrations and the import tool are not limited by them.  
 > Note: In most cases you will only have to change FE enviroment variables for development purposes.
 
 3. Run the build command
@@ -172,6 +177,10 @@ npm run build
 ```sh
 npm run start
 ```
+
+At startup the server waits for PostgreSQL (up to `DATABASE_WAIT_SECONDS`, default 120, logging each attempt), applies any pending schema migrations (`backend/db/migrations`), and only then accepts requests. Several server processes may start at once: the migrations are applied once, under a lock.
+
+On `SIGTERM` (e.g. `docker stop`) or `SIGINT` (Ctrl+C) the server stops accepting connections, lets the requests in progress finish for up to `SHUTDOWN_TIMEOUT_SECONDS` (default 8, below the 10 seconds Docker waits before it kills a container), closes its database connections and exits.
 
 #### Reverse proxy, CORS and rate limits
 
@@ -188,7 +197,7 @@ See [`.env.example`](./.env.example) for details.
 
 #### Development
 
-`npm run dev` starts everything needed to work on myDrive locally: a development MongoDB (stored in `.local-data`, no separate install needed), the backend on port 3000 with the TypeScript compiler in watch mode, and the Vite dev server on port 5173 with hot reload. Copy `backend/config/.env.development.example` to `backend/config/.env.development` first, then open http://localhost:5173.
+`npm run dev` starts everything needed to work on myDrive locally: a development PostgreSQL (stored in `.local-data/postgres`, listening on 127.0.0.1:5433, no separate install needed; it uses the binaries of the `embedded-postgres` dev dependency), the backend on port 3000 with the TypeScript compiler in watch mode, and the Vite dev server on port 5173 with hot reload. Copy `backend/config/.env.development.example` to `backend/config/.env.development` first (its `DATABASE_URL` points at that database), then open http://localhost:5173.
 
 ```sh
 npm run dev
@@ -205,7 +214,9 @@ npm run typecheck:backend
 npm run lint:backend   # ESLint for backend/, tests/ and serverUtils/
 ```
 
-The tests run the real backend app over HTTP against an in-memory MongoDB, a temporary storage directory and, for the S3 path, an in-process S3-compatible server. They need no env file: each test file generates its own throwaway secrets, and rate limits are off except in `tests/integration/rate-limit.test.js` and `tests/integration/cors-and-proxy.test.js`. Tests marked `test.failing` document known bugs and start failing (as a reminder to drop the marker) once the bug is fixed. `tests/fixtures/stored-data-v4` holds data written by myDrive 4.0.2; the tests that load it prove that existing installations' data still opens, and the fixtures must never be regenerated to make a failing test pass.
+The tests run the real backend app over HTTP against a real PostgreSQL server, a temporary storage directory and, for the S3 path, an in-process S3-compatible server. They need no env file: each test file generates its own throwaway secrets, and rate limits are off except in `tests/integration/rate-limit.test.js` and `tests/integration/cors-and-proxy.test.js`. Tests marked `test.failing` document known bugs and start failing (as a reminder to drop the marker) once the bug is fixed. `tests/fixtures/stored-data-v4` holds data written by myDrive 4.0.2; the tests load it through the 4.x import tool and prove that existing installations' data still opens, and the fixtures must never be regenerated to make a failing test pass.
+
+`npm test` starts its own throwaway PostgreSQL server (a temporary data directory, a free port on 127.0.0.1) from the binaries that `npm install` puts in place with the `embedded-postgres` dev dependency, and gives every test file its own database. Nothing needs to be installed or configured, locally or in CI. PostgreSQL refuses to run as root: when the tests run as root (for example in a container), the server is started as the system user `postgres` (or the user named in `MYDRIVE_TEST_PG_USER`), which must exist (`useradd postgres`). Instead of the embedded binaries, `MYDRIVE_TEST_PG_BIN` can name a directory with `initdb` and `postgres`, or `MYDRIVE_TEST_DATABASE_URL` an existing server on which the tests may create and drop databases.
 
 <span id="common-installation-issues"></span>
 
@@ -343,21 +354,88 @@ Contact Email: kyle.hoell@gmail.com
 
 ## ⬆️ Updating from a previous version of myDrive
 
-If you are upgrading from myDrive 3 there is some data migration and scripts you must run for myDrive 4 to work properly.
+### From myDrive 4.x (MongoDB)
 
-> Run the migration script <br />
-> Note: Make sure you have env variables set
+This version keeps the file and folder metadata, accounts and sessions in PostgreSQL instead of MongoDB. The stored files (on disk or in S3) stay where they are and are not re-encrypted; the import copies the metadata once, keeping every id, password hash, wrapped key, IV and storage path as it is, so files still decrypt, users stay signed in and public links keep working. Keep the same `KEY`, `PASSWORD_ACCESS`, `PASSWORD_REFRESH`, `PASSWORD_COOKIE`, `DB_TYPE`, `FS_DIRECTORY` and S3 settings: without the same `KEY` no file can be decrypted.
+
+> [!IMPORTANT]
+> No longer supported: `DB_TYPE=mongo` (file data stored in MongoDB GridFS) and Amazon DocumentDB (`USE_DOCUMENT_DB`, `DOCUMENT_DB_BUNDLE`). Files stored in GridFS are reported by the import and cannot be carried over. `MONGODB_URL` is only read by the import tool.
+
+1. Back up the MongoDB database (`mongodump`) and the data directory or bucket.
+2. Stop myDrive 4.x (`docker compose stop app`) and leave MongoDB running. The import must not run while the old server is still changing the data.
+3. Replace `docker-compose.yml` with the new one, and add `POSTGRES_PASSWORD` to `.env` (see [`.env.example`](./.env.example)). Until the import is verified, keep the `mongo` service (and its `db-data` volume) from your old compose file in the new one, so the import can reach it.
+4. Check what will be imported (writes nothing):
 
 ```sh
-npm run migrate-to-mydrive4
+docker compose up -d postgres
+docker compose run --rm app npm run import:mongo -- --dry-run \
+  --mongo-url "mongodb://username:password@mongo:27017/mydrive?authSource=admin"
 ```
 
-Also, if you are updating from myDrive 3, or if you did not have video thumbnails enabled and would like to enable them now you can do so by running the following command:<br />
+5. Import, then compare the two databases record by record:
+
+```sh
+docker compose run --rm app npm run import:mongo -- \
+  --mongo-url "mongodb://username:password@mongo:27017/mydrive?authSource=admin"
+docker compose run --rm app npm run import:mongo -- --verify \
+  --mongo-url "mongodb://username:password@mongo:27017/mydrive?authSource=admin"
+```
+
+6. Start myDrive: `docker compose up -d`. Once everything works, remove the `mongo` service (and later its volume).
+
+Without Docker: run `npm run build`, set `DATABASE_URL` in `backend/config/.env.production`, and use `npm run import:mongo -- --mongo-url ...` (it also reads `MONGODB_URL` from the env file when `--mongo-url` is not given).
+
+What the import does:
+
+- It creates the tables, then writes everything in one transaction, into an empty database only. If it fails, nothing is written; it refuses to run again on a database that already holds data (use `--verify` to compare).
+- Records that cannot be imported (files without data location, i.e. in GridFS, or without IV; items of users that no longer exist; invalid names; two accounts with the same email) are listed and stop the import. `--skip-invalid` imports everything else and lists what was left out.
+- What it repairs, it lists: items whose parent folder no longer exists, and folders that are inside themselves, are moved to the root; deletions that were interrupted are reset (the items stay in the trash and can be deleted again); thumbnail references to thumbnails that no longer exist are dropped; email addresses are stored lowercased.
+- `--report <file>` writes every finding to a JSON file. `--verify` compares every user, session, folder, file and thumbnail and exits with code 1 on any difference (after the server has been used, new sessions and changes are of course differences). When there is no difference but the source holds records that cannot be imported (left out with `--skip-invalid`), it lists them and exits with code 3: PostgreSQL then holds everything that can be imported, not everything MongoDB holds. Exit code 0 means PostgreSQL holds exactly the MongoDB data.
+- After writing, the import updates the table statistics (`ANALYZE`). If only that fails, the data is imported and complete; the import says so with a warning (run `ANALYZE` later, or let PostgreSQL's autovacuum do it).
+- Folders imported from 4.x may be nested deeper than this version allows for new folders (100 levels). They are kept as they are and can be opened, moved up, trashed, restored and deleted; only new folders, moves and uploads that would go deeper than 100 levels are refused.
+- Items trashed by myDrive 4.0.x keep their old trash behaviour, as in 4.x.
+
+#### Maintenance scripts
+
+The MongoDB maintenance scripts that were in `serverUtils` (backup, restore, temporary backup collections, index creation, clean-up, token removal, server setup, changing the encryption password) are gone, as they worked on the MongoDB collections. What replaces them:
+
+- Backup and restore (`backupDatabase.js`, `restoreDatabase.js`, `createTempDirectory.js`, `restoreFromTempDirectory.js`, `deleteTempDatabase.js`): `pg_dump` and `pg_restore`, see [Backups](#backups).
+- Indexes (`createIndexes.js`): created and updated by the schema migrations when the server starts.
+- Server setup (`setupServer.js`): copy the env example files (see above) and fill them in.
+- Removing everyone's sessions (`removeTokens.js`): change `PASSWORD_REFRESH` (and `PASSWORD_ACCESS`), which logs every user out; a user can end their own sessions with "Sign out of all devices" in the settings or with a password change.
+
+The other scripts (`changeEncryptionPassword.js`, `cleanDatabase.js`, `createThumbnailBuffer.js`, `removeOldPersonalData.js`, `removeOldSubscriptionData.js`, `deleteDatabase.js`) have no replacement. `npm run create-video-thumbnails` is still available (see below).
+
+### From myDrive 3
+
+Upgrade to myDrive 4.0.x first and run its `npm run migrate-to-mydrive4` script there, then follow the steps above.
+
+### Video thumbnails
+
+If you are updating from myDrive 3, or if you did not have video thumbnails enabled and would like to enable them now you can do so by running the following command:<br />
 Note: Make sure you have video thumbnails enabled in your env variables and FFMPEG installed.
 
 ```sh
 npm run create-video-thumbnails
 ```
+
+<span id="backups"></span>
+
+## 💾 Backups
+
+Back up the PostgreSQL database together with the stored files (the data volume or directory, or the S3 bucket), and keep `KEY` somewhere safe: the files cannot be decrypted without it.
+
+```sh
+# Back up (custom format, compressed):
+docker compose exec -T postgres pg_dump -U mydrive -Fc mydrive > mydrive-$(date +%F).dump
+
+# Restore into the (stopped) installation:
+docker compose stop app
+docker compose exec -T postgres pg_restore -U mydrive -d mydrive --clean --if-exists < mydrive-2025-01-01.dump
+docker compose start app
+```
+
+Without Docker, use `pg_dump` / `pg_restore` with the same connection settings as the server.
 
 <span id="known-issues"></span>
 
@@ -375,7 +453,6 @@ npm run create-video-thumbnails
 - OIDC Support (Top priority)
 - Option to disable encryption
 - File sync from a local device
-- An alternative to using mongoDB
 - Dark mode
 - Enhance service worker, currently only caches thumbnails. This includes potentially adding offline support.
 - Typescript type cleanup

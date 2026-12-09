@@ -7,14 +7,11 @@ const envFileFix = (env) => {
   env.createAcctBlocked = process.env.BLOCK_CREATE_ACCOUNT;
   env.root = process.env.ROOT;
   env.url = process.env.URL;
-  env.mongoURL = process.env.MONGODB_URL;
   env.dbType = process.env.DB_TYPE;
   env.fsDirectory = process.env.FS_DIRECTORY;
   env.s3ID = process.env.S3_ID;
   env.s3Key = process.env.S3_KEY;
   env.s3Bucket = process.env.S3_BUCKET;
-  env.useDocumentDB = process.env.USE_DOCUMENT_DB;
-  env.documentDBBundle = process.env.DOCUMENT_DB_BUNDLE;
   env.sendgridKey = process.env.SENDGRID_KEY;
   env.sendgridEmail = process.env.SENDGRID_EMAIL;
   env.remoteURL = process.env.REMOTE_URL;

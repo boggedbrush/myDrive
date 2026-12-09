@@ -13,6 +13,7 @@ import cookieParser from "cookie-parser";
 import env from "../enviroment/env";
 import { middlewareErrorHandler } from "../middleware/utils/middleware-utils";
 import rejectOperatorKeys from "../middleware/utils/reject-operator-keys";
+import rejectNulCharacters from "../middleware/utils/reject-nul-characters";
 import {
   createUntrustedProxyWarning,
   trustProxyStartupWarning,
@@ -45,7 +46,6 @@ if (process.env.SSL === "true") {
 
 server = http.createServer(app);
 
-require("../db/connections/mongoose");
 
 // Behind a reverse proxy, TRUST_PROXY tells Express which proxies' headers
 // (X-Forwarded-For, X-Forwarded-Proto) to believe; the client address they
@@ -100,6 +100,8 @@ app.use((req: Request, _res: Response, next: NextFunction) => {
 });
 // Keys like "$ne" in a JSON body or query string are refused (see there).
 app.use(rejectOperatorKeys);
+// So are NUL characters, which PostgreSQL text cannot hold (see there).
+app.use(rejectNulCharacters);
 // app.use(requestIp.mw());
 
 app.use(

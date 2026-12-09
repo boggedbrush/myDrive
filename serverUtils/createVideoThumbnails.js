@@ -1,79 +1,53 @@
+/**
+ * Creates thumbnails for the videos that have none (for example videos
+ * uploaded while VIDEO_THUMBNAILS_ENABLED was off). Uses the server's
+ * configuration; run after `npm run build:backend`:
+ *
+ *   npm run create-video-thumbnails
+ */
 const getEnvVariables = require("../dist-backend/enviroment/get-env-variables");
 getEnvVariables();
-const mongoose = require("./mongoServerUtil");
-const conn = mongoose.connection;
-const File = require("../dist-backend/models/file-model");
-const User = require("../dist-backend/models/user-model");
+const { prepareDatabase } = require("../dist-backend/db/postgres/startup");
+const { query, closePool } = require("../dist-backend/db/postgres/pool");
+const FileDB = require("../dist-backend/db/postgres/fileDB").default;
+const UserDB = require("../dist-backend/db/postgres/userDB").default;
 const createVideoThumbnail =
   require("../dist-backend/services/chunk-service/utils/createVideoThumbnail").default;
 const getKey = require("../dist-backend/key/get-key").default;
 
-const waitForDatabase = () => {
-  return new Promise((resolve, reject) => {
-    // Wait for the database to be ready.
-    const timeoutWait = () => {
-      setTimeout(() => resolve(), 3000);
-    };
+const VIDEO_NAME = "\\.(mp4|mov|avi|mkv|webm|wmv|flv|mpg|mpeg|3gp|3g2|mxf|ogv|ogg|m4v)$";
 
-    if (conn.readyState !== 1) {
-      conn.once("open", () => {
-        timeoutWait();
-      });
-    } else {
-      timeoutWait();
-    }
-  });
-};
-
-// Wait to be after anything else may be printed to the terminal
-const terminalWait = () => {
-  return new Promise((resolve) => {
-    setTimeout(() => resolve(), 2000);
-  });
-};
-
-const updateDocs = async () => {
-  await terminalWait();
-  console.log(`Updating video thumbnails, env is ${process.env.NODE_ENV}`);
-
-  console.log("\nWaiting for database...");
-  await waitForDatabase();
-  console.log("Connected to database\n");
-
-  console.log("Getting Key...");
+const main = async () => {
+  console.log(`Creating video thumbnails, env is ${process.env.NODE_ENV}`);
   await getKey();
-  console.log("Key Got\n");
+  await prepareDatabase();
 
-  //   console.log("env", process.env.KEY);
+  const fileDB = new FileDB();
+  const userDB = new UserDB();
+  const { rows } = await query(
+    `SELECT id, owner_id FROM files
+      WHERE NOT has_thumbnail AND NOT processing_file
+        AND filename ~* $1
+      ORDER BY id`,
+    [VIDEO_NAME]
+  );
+  console.log("Found", rows.length, "videos without thumbnail");
 
-  console.log("Getting file list...");
-  const files = await File.find({
-    filename: {
-      $regex:
-        /\.(mp4|mov|avi|mkv|webm|wmv|flv|mpg|mpeg|3gp|3g2|mxf|ogv|ogg|m4v)$/i,
-    },
-    "metadata.thumbnailID": "",
-  });
-
-  console.log("Found", files.length, "files");
-
-  for (let i = 0; i < files.length; i++) {
+  for (let i = 0; i < rows.length; i++) {
+    console.log(`Progress ${i + 1}/${rows.length}`);
     try {
-      const currentFile = files[i];
-
-      console.log(`Progress ${i + 1}/${files.length}`);
-
-      const user = await User.findById(currentFile.metadata.owner);
-
-      await createVideoThumbnail(currentFile, currentFile.filename, user);
+      const file = await fileDB.getFileInfo(rows[i].id, rows[i].owner_id);
+      const user = await userDB.getUserInfo(rows[i].owner_id);
+      if (file && user) await createVideoThumbnail(file, file.filename, user);
     } catch (e) {
       console.log("error creating video thumbnail", e);
     }
   }
-
   console.log("Done");
-
-  process.exit();
+  await closePool();
 };
 
-updateDocs();
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from "express";
 import FileService from "../services/file-service/file-service";
-import User, { UserInterface } from "../models/user-model";
+import { UserInterface } from "../models/user-model";
+import UserDB from "../db/postgres/userDB";
 import {
   createStreamVideoCookie,
   removeStreamVideoCookie,
@@ -10,6 +11,7 @@ import streamToBuffer from "../utils/streamToBuffer";
 import NotAuthorizedError from "../utils/NotAuthorizedError";
 import { FileListQueryType } from "../types/file-types";
 
+const userDB = new UserDB();
 const fileService = new FileService();
 type userAccessType = {
   _id: string;
@@ -30,6 +32,19 @@ interface RequestType extends Request {
   user?: userAccessType;
   encryptedToken?: string;
 }
+
+/** The most items one page of a file listing returns. */
+export const MAX_LIST_LIMIT = 1000;
+
+/**
+ * The page size from a listing's `limit` parameter: the default when it is
+ * missing, 0 or not a number (as before), else clamped to 1..MAX_LIST_LIMIT
+ * (a negative or huge value would otherwise fail in the database).
+ */
+const listLimit = (value: unknown, defaultLimit: number) => {
+  const limit = Number.parseInt(String(value), 10) || defaultLimit;
+  return Math.min(Math.max(limit, 1), MAX_LIST_LIMIT);
+};
 
 class FileController {
   chunkService;
@@ -210,7 +225,7 @@ class FileController {
 
     try {
       const user = req.user;
-      const limit = Number.parseInt(req.query.limit as string) || 20;
+      const limit = listLimit(req.query.limit, 20);
 
       const quickList = await fileService.getQuickList(user, limit);
 
@@ -231,7 +246,7 @@ class FileController {
 
       const search = (query.search as string) || undefined;
       const parent = (query.parent as string) || "/";
-      const limit = Number.parseInt(query.limit as string) || 50;
+      const limit = listLimit(query.limit, 50);
       const sortBy = (query.sortBy as string) || "date_desc";
       const startAtDate = (query.startAtDate as string) || undefined;
       const startAtName = (query.startAtName as string) || undefined;
@@ -321,10 +336,7 @@ class FileController {
         throw new NotAuthorizedError("No Access Token");
       }
 
-      await User.updateOne(
-        { _id: userID },
-        { $pull: { tempTokens: { token: accessTokenStreamVideo } } }
-      );
+      await userDB.removeVideoToken(userID, accessTokenStreamVideo);
 
       removeStreamVideoCookie(res);
 

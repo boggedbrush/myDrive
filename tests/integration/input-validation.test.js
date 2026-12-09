@@ -72,7 +72,7 @@ describe("items of the *-multi endpoints", () => {
       expect({ items, status: res.status }).toEqual({ items, status: 400 });
     }
     // Nothing was changed.
-    const row = await ctx.collections.files.findOne({ _id: new ctx.mongoose.Types.ObjectId(file._id) });
+    const row = await ctx.db.file(file._id);
     expect(row.metadata.trashed).toBeFalsy();
   });
 
@@ -89,4 +89,114 @@ test("download-zip and move-folder-list take only string ids", async () => {
   expect((await get("/folder-service/move-folder-list?folderIDs[0][a]=x")).status).toBe(400);
   const list = await get(`/folder-service/move-folder-list?folderIDs[]=${folder._id}`);
   expect(list.status).toBe(200);
+});
+
+describe("NUL characters, which PostgreSQL text cannot hold, are refused with 400", () => {
+  const nulError = (location, path) => ({
+    errors: [{ type: "field", msg: "Must not contain NUL characters", path, location }],
+  });
+
+  test.each([
+    ["GET /file-service/list search", () => get("/file-service/list?search=a%00b&limit=5"), "query", "search"],
+    ["GET /file-service/list startAtName", () => get("/file-service/list?sortBy=alp_asc&startAtName=a%00b"), "query", "startAtName"],
+    ["GET /file-service/suggested-list", () => get("/file-service/suggested-list?search=a%00b"), "query", "search"],
+    ["GET /folder-service/list", () => get("/folder-service/list?search=a%00b"), "query", "search"],
+    ["POST /folder-service/create", () => request().post("/folder-service/create").set("Cookie", user.cookie).send({ name: "a\u0000b", parent: "/" }), "body", "name"],
+    ["PATCH /folder-service/rename", () => patch("/folder-service/rename", { id: folder._id, title: "a\u0000b" }), "body", "title"],
+    ["PATCH /file-service/rename", () => patch("/file-service/rename", { id: file._id, title: "a\u0000b" }), "body", "title"],
+    ["POST /user-service/login", () => request().post("/user-service/login").send({ email: "a\u0000@example.com", password: "password1234" }), "body", "email"],
+  ])("%s", async (_name, send, location, path) => {
+    const res = await send();
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual(nulError(location, path));
+  });
+
+  test("in a route parameter", async () => {
+    const res = await request().get(`/file-service/public/info/${file._id}/a%00b`);
+    expect(res.status).toBe(400);
+  });
+
+  test("in the name of an uploaded file, and nothing is kept", async () => {
+    const before = harness.storedFileNames();
+    const files = await ctx.db.countFiles({ owner: user.id });
+    // Percent-encoded (RFC 5987), as a client may send any character.
+    const boundary = "nul-boundary";
+    const body = [
+      `--${boundary}`,
+      'Content-Disposition: form-data; name="parent"',
+      "",
+      "/",
+      `--${boundary}`,
+      "Content-Disposition: form-data; name=\"file\"; filename*=UTF-8''x%00y.txt",
+      "Content-Type: text/plain",
+      "",
+      "hi",
+      `--${boundary}--`,
+      "",
+    ].join("\r\n");
+    const encoded = await request()
+      .post("/file-service/upload")
+      .set("Cookie", user.cookie)
+      .set("Content-Type", `multipart/form-data; boundary=${boundary}`)
+      .send(body);
+    expect(encoded.status).toBe(400);
+    expect(encoded.text).toBe("File name must not contain NUL characters");
+    // Raw in the part header, which is not valid multipart at all.
+    const raw = await uploadFile(user.cookie, { name: "x\u0000y.txt", data: Buffer.from("hi") });
+    expect(raw.status).toBe(400);
+    expect(raw.text).toMatch(/^Malformed upload/);
+    expect(harness.storedFileNames()).toEqual(before);
+    expect(await ctx.db.countFiles({ owner: user.id })).toBe(files);
+  });
+
+  test("in a path of a folder upload, and nothing is kept", async () => {
+    const before = harness.storedFileNames();
+    const folders = await ctx.db.countFolders({ owner: user.id });
+    const res = await harness.uploadFolder(user.cookie, [{ path: "Up\u0000load/f.txt", data: Buffer.from("f") }]);
+    expect(res.status).toBe(400);
+    expect(harness.storedFileNames()).toEqual(before);
+    expect(await ctx.db.countFolders({ owner: user.id })).toBe(folders);
+  });
+
+  test("names that merely look odd still work", async () => {
+    const res = await request()
+      .post("/folder-service/create")
+      .set("Cookie", user.cookie)
+      .send({ name: "tab\there \\0 and %00", parent: "/" });
+    expect(res.status).toBe(201);
+  });
+});
+
+describe("the page size of file listings", () => {
+  let lister;
+
+  beforeAll(async () => {
+    lister = await harness.createUser();
+    for (const name of ["a.txt", "b.txt", "c.txt"]) {
+      await uploadFile(lister.cookie, { name, data: Buffer.from(name) });
+    }
+  });
+
+  const listed = async (url) => {
+    const res = await request().get(url).set("Cookie", lister.cookie);
+    expect(res.status).toBe(200);
+    return res.body.length;
+  };
+
+  test("a negative, zero, huge or unreadable limit is answered, not a 500", async () => {
+    expect(await listed("/file-service/list?limit=-1")).toBe(1);
+    expect(await listed("/file-service/list?limit=0")).toBe(3);
+    expect(await listed("/file-service/list?limit=99999999999999999999999")).toBe(3);
+    expect(await listed("/file-service/list?limit=abc")).toBe(3);
+    expect(await listed("/file-service/quick-list?limit=-3")).toBe(1);
+    expect(await listed("/file-service/quick-list?limit=99999999999999999999999")).toBe(3);
+    expect(await listed("/file-service/quick-list?limit=1000000")).toBe(3);
+  });
+
+  test("valid limits work as before", async () => {
+    expect(await listed("/file-service/list?limit=2")).toBe(2);
+    expect(await listed("/file-service/list")).toBe(3);
+    expect(await listed("/file-service/quick-list?limit=1")).toBe(1);
+    expect(await listed("/file-service/quick-list")).toBe(3);
+  });
 });
