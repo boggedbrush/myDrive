@@ -5,10 +5,25 @@ getEnvVariables();
 import getKey from "../key/get-key";
 import servers from "./server";
 import prepareDatabase from "../db/postgres/startup";
+import { closePool } from "../db/postgres/pool";
+import installShutdownHandlers, { shutdownTimeoutMs } from "./shutdown";
 
 const { server, serverHttps } = servers;
 
 const serverStart = async () => {
+  let timeoutMs: number;
+  try {
+    timeoutMs = shutdownTimeoutMs();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  }
+  installShutdownHandlers({
+    servers: [server, serverHttps],
+    closePool,
+    timeoutMs,
+  });
+
   await getKey();
 
   // Requests are accepted only once the database is reachable and its

@@ -17,6 +17,7 @@
  * without writing anything.
  */
 import type { Pool, PoolClient } from "pg";
+import { checkout, disableTimeouts } from "../db/postgres/pool";
 import {
   Doc,
   FileContext,
@@ -76,6 +77,11 @@ export interface ImportResult {
   report: ImportReport;
   gridfsChunks: number;
   committed: boolean;
+  /**
+   * Problems after the data was committed that do not undo the import
+   * (e.g. the statistics refresh failed).
+   */
+  warnings: string[];
 }
 
 const BATCH = 2000;
@@ -268,12 +274,16 @@ export const importDocuments = async (
 
   if (dryRun) {
     for await (const batch of fileBatches(source, small.context, report)) imported.files += batch.length;
-    return { source: counts, imported, report, gridfsChunks, committed: false };
+    return { source: counts, imported, report, gridfsChunks, committed: false, warnings: [] };
   }
 
-  const client = await pool.connect();
+  const checkedOut = await checkout(pool);
+  const { client } = checkedOut;
   try {
     await client.query("BEGIN");
+    // A large import runs longer than the server's statement limit, and
+    // reads the source between statements.
+    await disableTimeouts(client, true);
     // No server or second import may write while this one runs.
     await client.query(`LOCK TABLE ${TABLES.join(", ")} IN ACCESS EXCLUSIVE MODE`);
     const existing = await targetRowCount(client);
@@ -308,17 +318,47 @@ export const importDocuments = async (
     if (report.errors.length && !skipInvalid) throw new InvalidRecordsError(report);
     await client.query("COMMIT");
   } catch (error) {
-    await client.query("ROLLBACK").catch(() => {});
+    await client.query("ROLLBACK").catch(() => checkedOut.markBroken());
     if (error instanceof InvalidRecordsError || error instanceof TargetNotEmptyError) {
-      Object.assign(error, { result: { source: counts, imported, report, gridfsChunks, committed: false } });
+      Object.assign(error, {
+        result: { source: counts, imported, report, gridfsChunks, committed: false, warnings: [] },
+      });
     }
     throw error;
   } finally {
-    client.release();
+    checkedOut.release();
   }
-  // Fresh statistics for the planner.
-  await pool.query(`ANALYZE ${TABLES.join(", ")}`);
-  return { source: counts, imported, report, gridfsChunks, committed: true };
+  // Fresh statistics for the planner. The import is committed by now: if
+  // this fails, the data is complete and the server works (PostgreSQL's
+  // autovacuum gathers the statistics later), so it is only a warning.
+  const warnings: string[] = [];
+  try {
+    await analyzeTables(pool);
+  } catch (error) {
+    warnings.push(
+      `The data was imported, but updating the table statistics failed (${
+        error instanceof Error ? error.message : String(error)
+      }). Run ANALYZE on the database later, or let autovacuum do it.`
+    );
+  }
+  return { source: counts, imported, report, gridfsChunks, committed: true, warnings };
+};
+
+/** ANALYZE of the imported tables, without the server's time limits. */
+const analyzeTables = async (pool: Pool) => {
+  const checkedOut = await checkout(pool);
+  const { client } = checkedOut;
+  try {
+    await client.query("BEGIN");
+    await disableTimeouts(client, true);
+    await client.query(`ANALYZE ${TABLES.join(", ")}`);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => checkedOut.markBroken());
+    throw error;
+  } finally {
+    checkedOut.release();
+  }
 };
 
 // ------------------------------------------------------------ verification
@@ -331,7 +371,14 @@ export interface VerifyResult {
   mismatches: string[];
   mismatchCount: number;
   report: ImportReport;
+  /** The target holds exactly what an import of the source writes. */
   ok: boolean;
+  /**
+   * Source records that an import leaves out (they cannot be imported; see
+   * --skip-invalid). They are not differences, but the target does not
+   * hold everything the source has.
+   */
+  skipped: number;
 }
 
 const same = (a: unknown, b: unknown): boolean => {
@@ -480,5 +527,21 @@ export const verifyImport = async (
     mismatchCount,
     report,
     ok: mismatchCount === 0,
+    skipped: report.errors.length,
   };
 };
+
+/**
+ * Exit code of a verification: 0 when the target holds exactly the source,
+ * 1 on differences, 3 when it matches what an import writes but source
+ * records were left out (they cannot be imported), so the target does not
+ * hold all of the source.
+ */
+export const VERIFY_EXIT = { identical: 0, differences: 1, skipped: 3 } as const;
+
+export const verifyExitCode = (result: Pick<VerifyResult, "ok" | "skipped">) =>
+  !result.ok
+    ? VERIFY_EXIT.differences
+    : result.skipped > 0
+      ? VERIFY_EXIT.skipped
+      : VERIFY_EXIT.identical;

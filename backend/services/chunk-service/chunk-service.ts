@@ -7,7 +7,10 @@ import videoChecker from "../../utils/videoChecker";
 import imageChecker from "../../utils/imageChecker";
 import { FileInterface } from "../../models/file-model";
 import FileDB from "../../db/postgres/fileDB";
-import FolderDB from "../../db/postgres/folderDB";
+import FolderDB, {
+  folderDepthError,
+  MAX_FOLDER_DEPTH,
+} from "../../db/postgres/folderDB";
 import env from "../../enviroment/env";
 import { FolderInterface } from "../../models/folder-model";
 import ForbiddenError from "../../utils/ForbiddenError";
@@ -200,14 +203,23 @@ class StorageService {
         const segmentsOf = (path: string) =>
           path.split("/").filter((segment) => segment !== "");
 
+        let deepest = 0;
         for (const entry of entries) {
           const segments = segmentsOf(entry.path);
           if (
             segments.length < 2 ||
-            segments.some((segment) => segment.length >= 256)
+            segments.some(
+              (segment) => segment.length >= 256 || segment.includes("\0")
+            )
           ) {
             throw new BadRequestError("Invalid file path in folder upload");
           }
+          deepest = Math.max(deepest, segments.length - 1);
+        }
+        // The uploaded root folder is at the level target.parentList.length
+        // (1 at the root); `deepest` counts the folders of the longest path.
+        if (target.parentList.length + deepest - 1 > MAX_FOLDER_DEPTH) {
+          throw new BadRequestError(folderDepthError());
         }
 
         const rootFolder = await folderDB.createFolder({

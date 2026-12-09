@@ -1,7 +1,7 @@
 /**
  * Every environment variable the backend reads (env.ts, server*.ts,
- * get-key.ts, db/postgres/pool.ts and startup.ts, and the libpq variables
- * that node-postgres falls back to).
+ * shutdown.ts, get-key.ts, db/postgres/pool.ts and startup.ts, and the
+ * libpq variables that node-postgres falls back to).
  */
 module.exports = [
   "KEY",
@@ -17,6 +17,11 @@ module.exports = [
   "DATABASE_SSL_CA",
   "DATABASE_POOL_SIZE",
   "DATABASE_WAIT_SECONDS",
+  "DATABASE_CONNECT_TIMEOUT_SECONDS",
+  "DATABASE_STATEMENT_TIMEOUT_SECONDS",
+  "DATABASE_LOCK_TIMEOUT_SECONDS",
+  "DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_SECONDS",
+  "SHUTDOWN_TIMEOUT_SECONDS",
   "PGHOST",
   "PGPORT",
   "PGUSER",

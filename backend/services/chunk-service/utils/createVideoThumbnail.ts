@@ -7,7 +7,9 @@ import { UserInterface } from "../../../models/user-model";
 import fs from "fs";
 import env from "../../../enviroment/env";
 import ffmpeg from "fluent-ffmpeg";
-import tempCreateVideoThumbnail from "./tempCreateVideoThumbnail";
+import tempCreateVideoThumbnail, {
+  discardThumbnail,
+} from "./tempCreateVideoThumbnail";
 import { writeSettled } from "../actions/S3-actions";
 import { FilesystemActions } from "../actions/file-system-actions";
 import { createGenericParams } from "./storageHelper";
@@ -114,9 +116,9 @@ const createVideoThumbnail = (
       const decryptedReadStream = readStream.pipe(decipher);
 
       const handleFinish = async () => {
+        if (error) return;
+        let thumbnailID: string | null = null;
         try {
-          if (error) return;
-
           const thumbnail = await thumbnailDB.createThumbnail({
             name: filename,
             owner: user._id,
@@ -124,6 +126,7 @@ const createVideoThumbnail = (
             path: getFSStoragePath() + thumbnailFilename,
             s3ID: thumbnailFilename,
           });
+          thumbnailID = thumbnail._id;
 
           const updatedFile = await fileDB.setVideoThumbnail(
             file._id,
@@ -131,9 +134,13 @@ const createVideoThumbnail = (
             thumbnail._id
           );
 
-          resolve(updatedFile || file);
+          // The file was deleted while its thumbnail was made.
+          if (!updatedFile) throw new Error("Thumbnail Not Set");
+
+          resolve(updatedFile);
         } catch (e) {
           console.log("thumbnail error", e);
+          await discardThumbnail(user, thumbnailID, thumbnailFilename);
           resolve(file);
         }
       };

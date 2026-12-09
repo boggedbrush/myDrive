@@ -21,29 +21,99 @@ export const FOLDER_COLUMNS = `id, owner_id, parent_id, name, created_at, update
   trashed, trashed_at, trashed_with, deleting`;
 
 /**
+ * Folders can be nested at most this many levels deep (a folder at the
+ * root is at level 1). Enforced when a folder is created or moved; data
+ * imported from 4.x may hold deeper trees, which still read, trash, restore
+ * and delete normally.
+ */
+export const MAX_FOLDER_DEPTH = 100;
+
+export const folderDepthError = () =>
+  `Folders cannot be nested more than ${MAX_FOLDER_DEPTH} levels deep`;
+
+/**
+ * Builds root-to-folder chains from parent links (id -> parent id, null at
+ * the root). Each folder is resolved once and shared chains are reused, so
+ * the work is proportional to the folders involved and the length of the
+ * chains returned. A parent link that loops (only possible in damaged
+ * data) ends the walk where it would revisit a folder, as a cycle-aware
+ * query would; such chains are not reused for other folders.
+ */
+export const chainsFromParents = (
+  parentOf: Map<string, string | null>,
+  starts: Iterable<string>
+) => {
+  const resolved = new Map<string, string[]>();
+  const chains = new Map<string, string[]>();
+  for (const start of starts) {
+    if (!parentOf.has(start)) continue;
+    const known = resolved.get(start);
+    if (known) {
+      chains.set(start, known);
+      continue;
+    }
+    // Upwards from start until the root, a resolved folder, a missing
+    // folder or a folder already on this walk (a loop).
+    const path: string[] = [];
+    const onPath = new Set<string>();
+    let base: string[] = [];
+    let looped = false;
+    let current: string | null = start;
+    while (current !== null && parentOf.has(current)) {
+      const shared = resolved.get(current);
+      if (shared) {
+        base = shared;
+        break;
+      }
+      if (onPath.has(current)) {
+        looped = true;
+        break;
+      }
+      onPath.add(current);
+      path.push(current);
+      current = parentOf.get(current) ?? null;
+    }
+    if (looped) {
+      chains.set(start, path.reverse());
+      continue;
+    }
+    let chain = base;
+    for (let i = path.length - 1; i >= 0; i--) {
+      chain = [...chain, path[i]];
+      resolved.set(path[i], chain);
+    }
+    chains.set(start, chain);
+  }
+  return chains;
+};
+
+/**
  * For each given folder, the ids of the folders from the root down to it
  * (inclusive), following parent_id. One round trip for any number of
- * folders. Missing folders are absent from the result.
+ * folders: the query collects the parent links of the folders and of all
+ * their ancestors (each folder once, so it ends on looping data too), and
+ * the chains are put together from them in memory. Missing folders are
+ * absent from the result.
  */
 export const folderChains = async (folderIDs: Iterable<string>) => {
   const ids = [...new Set(folderIDs)];
-  const chains = new Map<string, string[]>();
-  if (!ids.length) return chains;
+  if (!ids.length) return new Map<string, string[]>();
   // id::text: an array of the object_id domain would reach node-postgres
   // as an unparsed string.
-  const { rows } = await query<{ start: string; chain: string[] }>(
-    `WITH RECURSIVE up (start, id, parent_id, depth) AS (
-       SELECT id, id, parent_id, 0 FROM folders WHERE id = ANY($1::text[])
-       UNION ALL
-       SELECT up.start, f.id, f.parent_id, up.depth + 1
-         FROM up JOIN folders f ON f.id = up.parent_id
-     ) CYCLE id SET in_cycle USING visited
-     SELECT start, array_agg(id::text ORDER BY depth DESC) AS chain
-       FROM up WHERE NOT in_cycle GROUP BY start`,
+  const { rows } = await query<{ id: string; parent_id: string | null }>(
+    `WITH RECURSIVE up (id, parent_id) AS (
+       SELECT id, parent_id FROM folders WHERE id = ANY($1::text[])
+       UNION
+       SELECT p.id, p.parent_id FROM up CROSS JOIN LATERAL (
+         SELECT f.id, f.parent_id FROM folders f WHERE f.id = up.parent_id OFFSET 0
+       ) p
+     )
+     SELECT id::text AS id, parent_id::text AS parent_id FROM up`,
     [ids]
   );
-  for (const row of rows) chains.set(row.start, row.chain);
-  return chains;
+  const parentOf = new Map<string, string | null>();
+  for (const row of rows) parentOf.set(row.id, row.parent_id);
+  return chainsFromParents(parentOf, ids);
 };
 
 /** The parentList of an item whose parent folder has this chain. */
@@ -98,13 +168,22 @@ export const parentCondition = (
  * The ids of the folders in the subtrees of the given folders (themselves
  * included), at any depth and in any trash state. As a SQL fragment
  * (parameters: $owner, $roots) for use inside other statements.
+ *
+ * Each level looks up the children of the previous one in the
+ * (owner_id, parent_id) index. The planner cannot know how few rows a level
+ * has and would otherwise join each level against all of the user's
+ * folders, which costs depth x folders on deep trees; OFFSET 0 keeps the
+ * lookup per row. UNION visits each folder once, so it ends on looping
+ * parent links too. The same holds for the upward walk in folderChains.
  */
 export const subtreeCTE = (ownerParam: string, rootsParam: string) =>
   `subtree (id) AS (
      SELECT id FROM folders WHERE owner_id = ${ownerParam} AND id = ANY(${rootsParam}::text[])
      UNION
-     SELECT f.id FROM folders f JOIN subtree s ON f.parent_id = s.id
-      WHERE f.owner_id = ${ownerParam}
+     SELECT c.id FROM subtree s CROSS JOIN LATERAL (
+       SELECT f.id FROM folders f
+        WHERE f.owner_id = ${ownerParam} AND f.parent_id = s.id OFFSET 0
+     ) c
    )`;
 
 const folderOrder = (sortBy: string) => {
@@ -272,6 +351,28 @@ class FolderDB {
   isAncestorOrSelf = async (userID: string, folderID: string, startID: string) => {
     const chain = (await folderChains([startID])).get(startID) ?? [];
     return chain.includes(folderID);
+  };
+
+  /**
+   * How many levels the subtree of folderID spans (1 for a folder without
+   * sub-folders), counting at most `limit` levels. Folders in the trash
+   * count too: they go back to their place when restored.
+   */
+  subtreeHeight = async (userID: string, folderID: string, limit: number) => {
+    const { rows } = await query<{ height: number | null }>(
+      `WITH RECURSIVE sub (id, level) AS (
+         SELECT id, 1 FROM folders WHERE owner_id = $1 AND id = $2
+         UNION ALL
+         SELECT c.id, s.level + 1 FROM sub s CROSS JOIN LATERAL (
+           SELECT f.id FROM folders f
+            WHERE f.owner_id = $1 AND f.parent_id = s.id OFFSET 0
+         ) c
+          WHERE s.level < $3
+       )
+       SELECT max(level) AS height FROM sub`,
+      [userID, folderID, limit]
+    );
+    return rows[0]?.height ?? 0;
   };
 
   getFoldersByIDs = async (userID: string, folderIDs: unknown[]) => {

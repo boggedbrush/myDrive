@@ -92,6 +92,12 @@ const uploadFileToStorage = (
           return;
         }
         filename = info.filename;
+        // PostgreSQL text cannot hold NUL characters.
+        if (typeof filename === "string" && filename.includes("\0")) {
+          fileStream.resume();
+          fail(new BadRequestError("File name must not contain NUL characters"));
+          return;
+        }
         try {
           upload = storeEncryptedUpload(user, fileStream);
           upload.promise.catch(fail);
@@ -107,7 +113,11 @@ const uploadFileToStorage = (
       finish();
     });
 
-    busboy.on("error", (e: Error) => fail(e));
+    // The multipart body cannot be parsed (e.g. a control character in a
+    // part header): the client sent a malformed request.
+    busboy.on("error", (e: Error) =>
+      fail(new BadRequestError(`Malformed upload: ${e.message}`))
+    );
     req.on("error", (e: Error) => fail(e));
     req.on("close", () => {
       // The client went away before the whole body arrived.

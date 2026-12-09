@@ -2,6 +2,7 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { Pool } from "pg";
+import { checkout, disableTimeouts, restoreTimeouts } from "./pool";
 
 /**
  * Schema migrations: the .sql files in backend/db/migrations, applied in the
@@ -11,7 +12,9 @@ import { Pool } from "pg";
  *
  * A session-level advisory lock is held for the whole run, so several
  * server processes starting at once apply each migration exactly once: the
- * others wait, then find it applied.
+ * others wait, then find it applied. The server's statement and lock time
+ * limits do not apply here: a migration on a large database, or waiting for
+ * another process's migration, may take longer.
  */
 export const MIGRATIONS_DIR = path.resolve(
   __dirname,
@@ -65,9 +68,11 @@ export const migrate = async (
   migrations: Migration[] = readMigrations(),
   log: (message: string) => void = console.log
 ) => {
-  const client = await pool.connect();
+  const checkedOut = await checkout(pool);
+  const { client } = checkedOut;
   const applied: number[] = [];
   try {
+    await disableTimeouts(client);
     await client.query("SELECT pg_advisory_lock($1)", [MIGRATION_LOCK]);
     try {
       await client.query(`
@@ -122,8 +127,14 @@ export const migrate = async (
     } finally {
       await client.query("SELECT pg_advisory_unlock($1)", [MIGRATION_LOCK]);
     }
+    await restoreTimeouts(client);
+  } catch (error) {
+    // Whatever failed, the connection may still hold the lock or the
+    // session settings: it is not reused.
+    checkedOut.markBroken();
+    throw error;
   } finally {
-    client.release();
+    checkedOut.release();
   }
   return applied;
 };

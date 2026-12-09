@@ -5,7 +5,6 @@ import jwt from "jsonwebtoken";
 import FileDB from "../../db/postgres/fileDB";
 import FolderDB from "../../db/postgres/folderDB";
 import { UserInterface } from "../../models/user-model";
-import { FileInterface } from "../../models/file-model";
 import FolderService from "../folder-service/folder-service";
 import { FileListQueryType } from "../../types/file-types";
 import fs from "fs/promises";
@@ -60,14 +59,6 @@ export const foldersDeepFirst = async (userID: string, items: MultiItem[]) =>
 
 class FileService {
   constructor() {}
-
-  removePublicOneTimeLink = async (currentFile: FileInterface) => {
-    const fileID = currentFile._id;
-
-    if (currentFile.metadata.linkType === "one") {
-      await fileDB.removeOneTimePublicLink(fileID);
-    }
-  };
 
   removeLink = async (userID: string, fileID: string) => {
     const file = await fileDB.removeLink(fileID, userID);

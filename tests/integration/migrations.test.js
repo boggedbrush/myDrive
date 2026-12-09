@@ -147,3 +147,44 @@ test("the server's test database was migrated by the same runner", async () => {
   const rows = await harness.db.query("SELECT version FROM schema_migrations ORDER BY version");
   expect(rows.map((r) => r.version)).toEqual(readMigrations().map((m) => m.version));
 });
+
+test("every foreign key has an index that finds the referencing rows", async () => {
+  // Deleting (or changing the key of) a referenced row makes PostgreSQL look
+  // up the rows that reference it; without an index on the referencing
+  // columns, that is a scan of the whole referencing table each time (e.g.
+  // of every file for each thumbnail deleted).
+  const { pool } = await freshDatabase();
+  await migrate(pool, undefined, silent);
+  const { rows } = await pool.query(`
+    SELECT c.conname, c.conrelid::regclass::text AS table_name,
+           (SELECT array_agg(a.attname::text ORDER BY a.attname)
+              FROM pg_attribute a
+             WHERE a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)) AS columns,
+           EXISTS (
+             SELECT 1 FROM pg_index i
+              WHERE i.indrelid = c.conrelid
+                AND (SELECT array_agg(k ORDER BY k)
+                       FROM unnest((i.indkey::int2[])[0:cardinality(c.conkey) - 1]) AS k)
+                    = (SELECT array_agg(k ORDER BY k) FROM unnest(c.conkey) AS k)
+           ) AS indexed
+      FROM pg_constraint c
+     WHERE c.contype = 'f'
+     ORDER BY 1`);
+  expect(rows.length).toBeGreaterThanOrEqual(8);
+  expect(rows.filter((row) => !row.indexed)).toEqual([]);
+
+  // The thumbnail reference in particular, as the foreign key's ON DELETE
+  // SET NULL action queries it.
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL enable_seqscan = off");
+    const plan = await client.query(
+      "EXPLAIN UPDATE files SET thumbnail_id = NULL WHERE thumbnail_id = '0123456789abcdef01234567'"
+    );
+    expect(plan.rows.map((r) => r["QUERY PLAN"]).join("\n")).toContain("files_thumbnail_idx");
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+  }
+});

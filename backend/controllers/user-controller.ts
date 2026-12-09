@@ -9,8 +9,11 @@ import {
 } from "../cookies/create-cookies";
 import NotFoundError from "../utils/NotFoundError";
 import InternalServerError from "../utils/InternalServerError";
-import { rotateRefreshEntry } from "../middleware/utils/session";
-import { lockKey, takeLock, transaction } from "../db/postgres/pool";
+import {
+  lockForRefresh,
+  rotateRefreshEntry,
+} from "../middleware/utils/session";
+import { transaction } from "../db/postgres/pool";
 
 const UserProvider = new UserService();
 
@@ -89,7 +92,7 @@ class UserController {
       // entry.
       const sid = presented.sid || newSessionID();
       const { accessToken, refreshToken } = await transaction(async () => {
-        await takeLock(lockKey("refresh", user._id));
+        await lockForRefresh(user._id);
         const rotated = await rotateRefreshEntry(
           user._id,
           presented.encryptedToken,

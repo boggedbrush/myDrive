@@ -15,7 +15,10 @@ import sendPasswordResetEmail from "../../utils/sendPasswordResetEmail";
 import ForbiddenError from "../../utils/ForbiddenError";
 import ConflictError from "../../utils/ConflictError";
 import NotAuthorizedError from "../../utils/NotAuthorizedError";
-import { revokeSession } from "../../middleware/utils/session";
+import {
+  lockUserSessions,
+  revokeSession,
+} from "../../middleware/utils/session";
 import { wrapDataKey } from "../../utils/userKeyWrap";
 import UserDB from "../../db/postgres/userDB";
 import { transaction } from "../../db/postgres/pool";
@@ -94,6 +97,8 @@ class UserService {
   /** Ends every session of the user, including their access tokens. */
   logoutAll = async (userID: string) => {
     await transaction(async () => {
+      // Lock order: see lockUserSessions.
+      await lockUserSessions(userID);
       const user = await userDB.getUserInfo(userID, { forUpdate: true });
 
       if (!user) throw new NotFoundError("Could Not Find User");
@@ -195,6 +200,8 @@ class UserService {
       clearResetToken?: boolean;
     }
   ) => {
+    // Lock order: see lockUserSessions.
+    await lockUserSessions(user._id);
     const current = await userDB.getUserInfo(user._id, { forUpdate: true });
     if (
       !current ||

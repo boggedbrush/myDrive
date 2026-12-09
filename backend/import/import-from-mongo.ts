@@ -6,6 +6,10 @@
  *   npm run import:mongo -- --mongo-url ... --dry-run   (convert and report only)
  *   npm run import:mongo -- --mongo-url ... --verify    (compare, write nothing)
  *
+ * Exit codes: 0 done; 1 failed (nothing written), or --verify found
+ * differences; 2 wrong usage; 3 --verify found no difference, but source
+ * records that cannot be imported were left out (see --skip-invalid).
+ *
  * Options:
  *   --mongo-url <url>     the 4.x MONGODB_URL (default: $MONGODB_URL)
  *   --mongo-tls-ca <file> CA bundle for a TLS connection to MongoDB
@@ -25,7 +29,7 @@ import fs from "fs";
 import getEnvVariables from "../enviroment/get-env-variables";
 import { closePool, getPool } from "../db/postgres/pool";
 import { describeDatabase, prepareDatabase, waitForDatabase } from "../db/postgres/startup";
-import { importDocuments, ImportResult, verifyImport } from "./importer";
+import { importDocuments, ImportResult, verifyExitCode, verifyImport, VERIFY_EXIT } from "./importer";
 import { ImportReport, Issue } from "./convert";
 import { openMongoSource } from "./mongo-source";
 
@@ -104,6 +108,10 @@ const main = async () => {
     return 2;
   }
   getEnvVariables();
+  // The tool reads and compares whole tables: the server's statement and
+  // idle time limits are off unless set explicitly.
+  process.env.DATABASE_STATEMENT_TIMEOUT_SECONDS ||= "0";
+  process.env.DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_SECONDS ||= "0";
   const mongoUrl = args.mongoUrl || process.env.MONGODB_URL;
   if (!mongoUrl) {
     console.error("No MongoDB URL: pass --mongo-url or set MONGODB_URL.");
@@ -128,8 +136,15 @@ const main = async () => {
       console.log("Expected rows:", result.expected);
       console.log("Rows in PostgreSQL:", result.target);
       printReport(result.report);
-      if (result.ok) {
+      const code = verifyExitCode(result);
+      if (code === VERIFY_EXIT.identical) {
         console.log("\nVerified: PostgreSQL holds exactly the imported data.");
+      } else if (code === VERIFY_EXIT.skipped) {
+        console.log(
+          `\nNo difference to what the import writes, but ${result.skipped} source record(s) ` +
+            "cannot be imported and are not in PostgreSQL (listed above under \"Cannot be imported\"). " +
+            `Exit code ${VERIFY_EXIT.skipped}.`
+        );
       } else {
         console.log(`\n${result.mismatchCount} difference(s):`);
         for (const m of result.mismatches) console.log(`  ${m}`);
@@ -141,7 +156,7 @@ const main = async () => {
         );
       }
       writeReport(args.reportFile, result);
-      return result.ok ? 0 : 1;
+      return code;
     }
 
     if (args.dryRun) {
@@ -160,6 +175,7 @@ const main = async () => {
       });
       printReport(result.report);
       printCounts(`\nImported into ${describeDatabase()}`, result);
+      for (const warning of result.warnings) console.log(`Warning: ${warning}`);
       writeReport(args.reportFile, result);
       console.log("Run again with --verify to compare the two databases.");
       return 0;

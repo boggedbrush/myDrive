@@ -29,4 +29,8 @@ COPY --from=builder /usr/app-production .
 EXPOSE 8080
 EXPOSE 3000
 
-CMD ["npm", "run", "start"]
+# Started directly (what "npm run start" runs), so that the server itself
+# receives SIGTERM from "docker stop" and shuts down gracefully: npm's
+# shell wrapper would not pass the signal on.
+ENV NODE_ENV=production
+CMD ["node", "dist-backend/server/server-start.js"]

@@ -85,6 +85,23 @@ const oneFile = async (rows: FileRow[]) =>
 
 const LISTED = "NOT f.trashed AND NOT f.processing_file";
 
+let lastUploadDate = 0;
+
+/**
+ * The upload date of a new file: now, but always at least 1 ms after the
+ * previous one given out by this process. Date-sorted listings are paged
+ * with the upload date of the last file seen (startAtDate; the API carries
+ * no id to break ties), so two files with the same date at a page boundary
+ * would make the next page skip one. A folder upload inserts its files
+ * within a few milliseconds; with distinct dates every page continues
+ * exactly where the previous one ended. (Files uploaded in the same
+ * millisecond through two server processes can still tie.)
+ */
+export const nextUploadDate = () => {
+  lastUploadDate = Math.max(Date.now(), lastUploadDate + 1);
+  return new Date(lastUploadDate);
+};
+
 /** A date from a list cursor; an unreadable one is a 400, as in 4.x. */
 const cursorDate = (value: unknown) => {
   const date = new Date(requestString(value));
@@ -332,7 +349,7 @@ class FileDB {
         fields.parent === "/" ? null : fields.parent,
         fields.filename,
         fields.length,
-        new Date(),
+        nextUploadDate(),
         fields.size,
         fields.IV,
         fields.isVideo,
@@ -370,17 +387,17 @@ class FileDB {
   };
 
   /**
-   * Removes a one-time link; with `token`, only if the file still has that
-   * link (not a newer one made since).
+   * Removes a one-time link, only if the file still has that link (not a
+   * newer one made since).
    */
-  removeOneTimePublicLink = async (fileID: unknown, token?: string) => {
+  removeOneTimePublicLink = async (fileID: unknown, token: string) => {
     const id = parseId(fileID);
     if (!id) return null;
     const { rows } = await query<FileRow>(
       `UPDATE files SET link_type = NULL, link = NULL
-        WHERE id = $1 ${token === undefined ? "" : "AND link = $2 AND link_type = 'one'"}
+        WHERE id = $1 AND link = $2 AND link_type = 'one'
         RETURNING ${FILE_COLUMNS}`,
-      token === undefined ? [id] : [id, token]
+      [id, token]
     );
     return oneFile(rows);
   };

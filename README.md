@@ -159,7 +159,11 @@ You can find enviroment variable examples under: <br />
 [`backend/config`](backend/config) -> Backend Enviroment Variables  
 [`src/config`](src/config) -> Frontend Enviroment Variables
 
-Simply remove the .example from the end of the filename, and fill in the values. The backend connects to PostgreSQL with `DATABASE_URL` (or the standard `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` variables); `DATABASE_SSL=true` turns on TLS with certificate verification (`DATABASE_SSL_CA` for a private CA).  
+Simply remove the .example from the end of the filename, and fill in the values. The backend connects to PostgreSQL with `DATABASE_URL` (or the standard `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` variables).
+
+TLS to the database is set with `DATABASE_SSL`: `true` (also `1`, `yes`, `on`, `require`, `verify-full`) encrypts and verifies the server certificate against the system CAs, or against `DATABASE_SSL_CA` (a PEM file) for a private CA; `no-verify` encrypts without checking the certificate (only on a trusted network); empty or `false` means no TLS. Any other value stops the server at startup rather than connecting without TLS. Note that `require` verifies the certificate here, unlike libpq's `sslmode=require`. TLS can instead be set in the URL (`?sslmode=verify-full&sslrootcert=/path/ca.pem`, as node-postgres reads it); then leave `DATABASE_SSL` empty, since the URL's setting would override it and setting both is refused.
+
+Time limits of the database connections, in seconds (`0` turns one off): `DATABASE_CONNECT_TIMEOUT_SECONDS` (opening a connection, default 10), `DATABASE_STATEMENT_TIMEOUT_SECONDS` (one statement, default 300), `DATABASE_LOCK_TIMEOUT_SECONDS` (waiting for a lock, e.g. behind another operation on the same user's folders, default 60) and `DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_SECONDS` (default 60). A request that runs into one fails with a server error and the server keeps running; schema migrations and the import tool are not limited by them.  
 > Note: In most cases you will only have to change FE enviroment variables for development purposes.
 
 3. Run the build command
@@ -175,6 +179,8 @@ npm run start
 ```
 
 At startup the server waits for PostgreSQL (up to `DATABASE_WAIT_SECONDS`, default 120, logging each attempt), applies any pending schema migrations (`backend/db/migrations`), and only then accepts requests. Several server processes may start at once: the migrations are applied once, under a lock.
+
+On `SIGTERM` (e.g. `docker stop`) or `SIGINT` (Ctrl+C) the server stops accepting connections, lets the requests in progress finish for up to `SHUTDOWN_TIMEOUT_SECONDS` (default 8, below the 10 seconds Docker waits before it kills a container), closes its database connections and exits.
 
 #### Reverse proxy, CORS and rate limits
 
@@ -384,8 +390,21 @@ What the import does:
 - It creates the tables, then writes everything in one transaction, into an empty database only. If it fails, nothing is written; it refuses to run again on a database that already holds data (use `--verify` to compare).
 - Records that cannot be imported (files without data location, i.e. in GridFS, or without IV; items of users that no longer exist; invalid names; two accounts with the same email) are listed and stop the import. `--skip-invalid` imports everything else and lists what was left out.
 - What it repairs, it lists: items whose parent folder no longer exists, and folders that are inside themselves, are moved to the root; deletions that were interrupted are reset (the items stay in the trash and can be deleted again); thumbnail references to thumbnails that no longer exist are dropped; email addresses are stored lowercased.
-- `--report <file>` writes every finding to a JSON file. `--verify` compares every user, session, folder, file and thumbnail and exits with code 1 on any difference (after the server has been used, new sessions and changes are of course differences).
+- `--report <file>` writes every finding to a JSON file. `--verify` compares every user, session, folder, file and thumbnail and exits with code 1 on any difference (after the server has been used, new sessions and changes are of course differences). When there is no difference but the source holds records that cannot be imported (left out with `--skip-invalid`), it lists them and exits with code 3: PostgreSQL then holds everything that can be imported, not everything MongoDB holds. Exit code 0 means PostgreSQL holds exactly the MongoDB data.
+- After writing, the import updates the table statistics (`ANALYZE`). If only that fails, the data is imported and complete; the import says so with a warning (run `ANALYZE` later, or let PostgreSQL's autovacuum do it).
+- Folders imported from 4.x may be nested deeper than this version allows for new folders (100 levels). They are kept as they are and can be opened, moved up, trashed, restored and deleted; only new folders, moves and uploads that would go deeper than 100 levels are refused.
 - Items trashed by myDrive 4.0.x keep their old trash behaviour, as in 4.x.
+
+#### Maintenance scripts
+
+The MongoDB maintenance scripts that were in `serverUtils` (backup, restore, temporary backup collections, index creation, clean-up, token removal, server setup, changing the encryption password) are gone, as they worked on the MongoDB collections. What replaces them:
+
+- Backup and restore (`backupDatabase.js`, `restoreDatabase.js`, `createTempDirectory.js`, `restoreFromTempDirectory.js`, `deleteTempDatabase.js`): `pg_dump` and `pg_restore`, see [Backups](#backups).
+- Indexes (`createIndexes.js`): created and updated by the schema migrations when the server starts.
+- Server setup (`setupServer.js`): copy the env example files (see above) and fill them in.
+- Removing everyone's sessions (`removeTokens.js`): change `PASSWORD_REFRESH` (and `PASSWORD_ACCESS`), which logs every user out; a user can end their own sessions with "Sign out of all devices" in the settings or with a password change.
+
+The other scripts (`changeEncryptionPassword.js`, `cleanDatabase.js`, `createThumbnailBuffer.js`, `removeOldPersonalData.js`, `removeOldSubscriptionData.js`, `deleteDatabase.js`) have no replacement. `npm run create-video-thumbnails` is still available (see below).
 
 ### From myDrive 3
 

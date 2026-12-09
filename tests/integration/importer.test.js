@@ -23,7 +23,8 @@ const bcrypt = require("bcryptjs");
 const { ObjectId, Binary, Long, Int32, Double } = require("mongodb").BSON;
 const harness = require("../utils/harness");
 
-const { importDocuments, verifyImport, documentSource, targetRowCount } = harness.distRequire("import/importer");
+const { importDocuments, verifyImport, verifyExitCode, documentSource, targetRowCount } =
+  harness.distRequire("import/importer");
 const { migrate } = harness.distRequire("db/postgres/migrate");
 // Loads the server's type parsing (bigint columns as numbers) for the
 // pools made here too.
@@ -425,7 +426,49 @@ describe("records that cannot be imported", () => {
     expect(result.imported.users).toBe(2);
     const verified = await verifyImport(pool, documentSource(dump));
     expect(verified.ok).toBe(true);
+    // ... but the target does not hold all of the source: --verify says so
+    // with its own exit code.
+    expect(verified.skipped).toBe(5);
+    expect(verifyExitCode(verified)).toBe(3);
   });
+});
+
+test("--verify exit codes: 0 identical, 1 differences, 3 records left out", () => {
+  expect(verifyExitCode({ ok: true, skipped: 0 })).toBe(0);
+  expect(verifyExitCode({ ok: false, skipped: 0 })).toBe(1);
+  expect(verifyExitCode({ ok: false, skipped: 2 })).toBe(1);
+  expect(verifyExitCode({ ok: true, skipped: 2 })).toBe(3);
+});
+
+test("a failure to update the statistics after the commit is a warning, not a failed import", async () => {
+  const pool = await freshTarget();
+  // A pool whose connections fail ANALYZE (the import's own statements run
+  // normally).
+  const failingAnalyze = {
+    connect: async () => {
+      const client = await pool.connect();
+      const original = client.query;
+      client.query = function (text, ...rest) {
+        if (typeof text === "string" && text.startsWith("ANALYZE")) {
+          return Promise.reject(new Error("statistics unavailable"));
+        }
+        return original.call(this, text, ...rest);
+      };
+      const release = client.release;
+      client.release = function (...args) {
+        client.query = original;
+        client.release = release;
+        return release.apply(this, args);
+      };
+      return client;
+    },
+    query: (...args) => pool.query(...args),
+  };
+  const { dump } = legacyDump();
+  const result = await importDocuments(failingAnalyze, documentSource(dump));
+  expect(result.committed).toBe(true);
+  expect(result.warnings).toEqual([expect.stringContaining("statistics unavailable")]);
+  expect((await verifyImport(pool, documentSource(dump))).ok).toBe(true);
 });
 
 test("a dry run reports what would be imported and writes nothing", async () => {

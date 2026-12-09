@@ -1,6 +1,9 @@
 import NotFoundError from "../../utils/NotFoundError";
 import FileDB from "../../db/postgres/fileDB";
-import FolderDB from "../../db/postgres/folderDB";
+import FolderDB, {
+  folderDepthError,
+  MAX_FOLDER_DEPTH,
+} from "../../db/postgres/folderDB";
 import { FolderListQueryType } from "../../types/folder-types";
 import BadRequestError from "../../utils/BadRequestError";
 import ConflictError from "../../utils/ConflictError";
@@ -32,6 +35,11 @@ class FolderService {
         throw new BadRequestError(
           "Cannot create a folder inside a folder in the trash"
         );
+      }
+      // parentList holds "/" and the parent's ancestors: its length is the
+      // parent's level, and the new folder is one below.
+      if (parentFolder.parentList.length + 1 > MAX_FOLDER_DEPTH) {
+        throw new BadRequestError(folderDepthError());
       }
       parent = parentFolder._id;
     }
@@ -208,6 +216,30 @@ class FolderService {
     }
   };
 
+  /**
+   * Rejects a move that would put folders below the deepest level allowed
+   * (MAX_FOLDER_DEPTH). A tree that is already deeper (imported data) may
+   * still be moved to the same level or higher up.
+   * `targetParentList` is the parentList an item moved into the target gets.
+   */
+  checkFolderDepth = async (
+    userID: string,
+    folder: { _id: string; parentList: string[] },
+    targetParentList: string[]
+  ) => {
+    // Levels: a folder at the root is at level 1 (parentList ["/"]).
+    const newLevel = targetParentList.length;
+    if (newLevel <= folder.parentList.length) return;
+    const height = await folderDB.subtreeHeight(
+      userID,
+      folder._id,
+      MAX_FOLDER_DEPTH + 1
+    );
+    if (newLevel + height - 1 > MAX_FOLDER_DEPTH) {
+      throw new BadRequestError(folderDepthError());
+    }
+  };
+
   moveFolder = (userID: string, folderID: string, parentID: string) =>
     withUserTransaction(userID, () =>
       this.moveFolderInTree(userID, folderID, parentID)
@@ -232,6 +264,7 @@ class FolderService {
 
       const target = await this.getMoveTarget(userID, parentID);
       this.checkFolderMove(folder._id, target.parent, target.parentList);
+      await this.checkFolderDepth(userID, folder, target.parentList);
 
       await folderDB.setParent(
         folder._id,

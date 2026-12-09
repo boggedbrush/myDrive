@@ -1,4 +1,4 @@
-import { query } from "../../db/postgres/pool";
+import { lockKey, query, takeLock } from "../../db/postgres/pool";
 import UserDB from "../../db/postgres/userDB";
 
 const userDB = new UserDB();
@@ -59,6 +59,24 @@ export const isSessionActive = (
   return (payload.iat || 0) * 1000 >= state.tokensValidAfter;
 };
 
+/**
+ * Lock order for a user's sessions. Transactions that change a user's
+ * refresh entries take, in this order: the user's "refresh" advisory lock,
+ * then the user's row, then refresh_tokens rows. A refresh locks the row
+ * with FOR KEY SHARE (what inserting its new entry takes anyway); logout
+ * everywhere, password change and password reset lock it FOR UPDATE. Taken
+ * in any other order, a refresh and one of those could each wait for a lock
+ * the other holds (a deadlock, answered with a 500).
+ */
+export const lockUserSessions = (userID: string) =>
+  takeLock(lockKey("refresh", String(userID)));
+
+/** The locks a refresh takes before it reads or writes refresh entries. */
+export const lockForRefresh = async (userID: string) => {
+  await lockUserSessions(userID);
+  await query("SELECT 1 FROM users WHERE id = $1 FOR KEY SHARE", [userID]);
+};
+
 /** Ends one session: its refresh entries and its video tokens. */
 export const revokeSession = (userID: string, sid: string) =>
   userDB.revokeSession(String(userID), sid);
@@ -70,7 +88,8 @@ export const revokeSession = (userID: string, sid: string) =>
  * list stays short. Returns false if the presented entry no longer exists
  * (the session ended meanwhile); then no new token may be issued.
  *
- * Runs in the caller's transaction, which holds the user's refresh lock.
+ * Runs in the caller's transaction, which holds the locks of
+ * lockForRefresh.
  */
 export const rotateRefreshEntry = async (
   userID: string,

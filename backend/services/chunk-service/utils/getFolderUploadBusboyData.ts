@@ -129,7 +129,11 @@ const getFolderBusboyData = (
         finish();
       });
 
-      busboy.on("error", (e: Error) => fail(e));
+      // The multipart body cannot be parsed (e.g. a control character in a
+      // part header): the client sent a malformed request.
+      busboy.on("error", (e: Error) =>
+        fail(new BadRequestError(`Malformed upload: ${e.message}`))
+      );
       req.on("error", (e: Error) => fail(e));
       req.on("close", () => {
         if (!parsed && !req.complete) fail(new Error("Upload aborted"));
