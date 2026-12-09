@@ -1,8 +1,11 @@
 import jwt from "jsonwebtoken";
-import User, { UserInterface } from "../models/user-model";
+import { UserInterface } from "../models/user-model";
+import UserDB from "../db/postgres/userDB";
 import env from "../enviroment/env";
 import { Request, Response, NextFunction } from "express";
 import { AccessTokenPayload, isSessionActive } from "./utils/session";
+
+const userDB = new UserDB();
 
 interface RequestType extends Request {
   user?: UserInterface;
@@ -32,9 +35,12 @@ const authFullUser = async (
 
     if (!user) throw new Error("No User");
 
-    const fullUser = await User.findById(user._id);
+    const fullUser = await userDB.getUserInfo(user._id);
+    const state = fullUser
+      ? await userDB.getSessionState(fullUser._id, decoded.sid)
+      : null;
 
-    if (!fullUser || !isSessionActive(fullUser, decoded)) {
+    if (!fullUser || !isSessionActive(state, decoded)) {
       throw new Error("No User");
     }
 

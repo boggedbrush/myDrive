@@ -7,7 +7,7 @@ import { createGenericParams } from "./storageHelper";
 import { getStorageActions } from "../actions/helper-actions";
 import { sendStream } from "./getFileData";
 
-import ThumbnailDB from "../../../db/mongoDB/thumbnailDB";
+import ThumbnailDB from "../../../db/postgres/thumbnailDB";
 
 const thumbnailDB = new ThumbnailDB();
 
@@ -20,7 +20,7 @@ const getThumbnailData = async (
   user: UserInterface
 ) => {
   const thumbnail = await thumbnailDB.getThumbnailInfo(
-    user._id.toString(),
+    user._id,
     thumbnailID
   );
 

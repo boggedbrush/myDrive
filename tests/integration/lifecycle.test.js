@@ -22,9 +22,19 @@ beforeAll(async () => {
   ctx = await harness.startApp();
 });
 
-const oid = (id) => new ctx.mongoose.Types.ObjectId(String(id));
-const fileRow = (id) => ctx.collections.files.findOne({ _id: oid(id) });
-const folderRow = (id) => ctx.collections.folders.findOne({ _id: oid(id) });
+const fileRow = (id) => ctx.db.file(id);
+const folderRow = (id) => ctx.db.folder(id);
+/**
+ * Gives a file a thumbnail whose document is then gone. (4.x tests pointed
+ * thumbnailID at an id that never existed; the files table only references
+ * existing thumbnails, and deleting one clears the reference, leaving
+ * hasThumbnail set without a thumbnail document.)
+ */
+const withGoneThumbnail = async (user, fileID) => {
+  const thumb = await ctx.db.insertThumbnail({ name: "gone.png", owner: user.id, IV: Buffer.alloc(16), path: "/nowhere" });
+  await ctx.db.updateFile(fileID, { "metadata.hasThumbnail": true, "metadata.thumbnailID": thumb._id });
+  await ctx.db.deleteThumbnail(thumb._id);
+};
 const blobExists = (doc) => fs.existsSync(harness.storedPathFor(doc));
 
 /**
@@ -198,7 +208,7 @@ describe("files: trash, restore, move, delete", () => {
     await patch(user.cookie, "/folder-service/trash", { id: folders.Other._id });
     const up = await uploadFile(user.cookie, { name: "late.txt", data: Buffer.from("late"), parent: folders.Other._id });
     expect(up.status).toBe(400);
-    expect(await ctx.collections.files.countDocuments({ filename: "late.txt", "metadata.owner": user.id })).toBe(0);
+    expect(await ctx.db.countFiles({ filename: "late.txt", owner: user.id })).toBe(0);
     const mk = await request()
       .post("/folder-service/create")
       .set("Cookie", user.cookie)
@@ -293,7 +303,8 @@ describe("files: trash, restore, move, delete", () => {
     expect((await patch(intruder.cookie, "/file-service/move", { id: files.root._id, parentID: "/" })).status).toBe(404);
     expect((await del(intruder.cookie, "/file-service/remove", { id: files.root._id })).status).toBe(404);
     expect(blobExists(files.root)).toBe(true);
-    expect((await fileRow(files.root._id)).metadata.trashed).toBeUndefined();
+    // Not in the trash: the stored boolean reads as null (see tests/utils/db.js).
+    expect((await fileRow(files.root._id)).metadata.trashed).toBeNull();
   });
 
   test("a file whose blob is missing can still be deleted", async () => {
@@ -370,7 +381,7 @@ describe("files: trash, restore, move, delete", () => {
         const d = await fileRow(up.body._id);
         return d.metadata.hasThumbnail ? d : null;
       });
-      await ctx.collections.thumbnails.deleteOne({ _id: oid(doc.metadata.thumbnailID) });
+      await ctx.db.deleteThumbnail(doc.metadata.thumbnailID);
       return { user, doc };
     };
 
@@ -391,7 +402,7 @@ describe("folders: trash and restore", () => {
     expect((await patch(user.cookie, "/folder-service/trash", { id: R._id })).status).toBe(200);
     for (const f of [R, A, B, C]) expect((await folderRow(f._id)).trashed).toBe(true);
     for (const k of ["r", "a", "b", "c"]) expect((await fileRow(files[k]._id)).metadata.trashed).toBe(true);
-    expect((await fileRow(files.root._id)).metadata.trashed).toBeUndefined();
+    expect((await fileRow(files.root._id)).metadata.trashed).toBeNull();
 
     const trash = await listNames(user.cookie, "parent=/&trashMode=true");
     expect(trash).toEqual({ files: [], folders: ["R"] });
@@ -436,7 +447,7 @@ describe("folders: trash and restore", () => {
       expect(row.trashedWith).toBe(A._id);
     }
     expect((await folderRow(B._id)).parentList).toEqual(["/", R._id, A._id]);
-    expect((await folderRow(R._id)).trashed).toBeUndefined();
+    expect((await folderRow(R._id)).trashed).toBeNull();
     for (const k of ["a", "b", "c"]) expect((await fileRow(files[k]._id)).metadata.trashedWith).toBe(A._id);
 
     const search = await request().get("/file-service/list?search=.txt").set("Cookie", user.cookie);
@@ -540,10 +551,9 @@ describe("folders: trash and restore", () => {
       const { folders } = tree;
       const other = await uploadFile(tree.user.cookie, { name: "o.txt", data: Buffer.from("o"), parent: folders.Other._id });
       tree.files.o = await fileRow(other.body._id);
-      await ctx.collections.folders.updateOne({ _id: oid(folders.A._id) }, { $set: { trashed: true, parent: "/", parentList: ["/"] } });
-      await ctx.collections.folders.updateMany({ _id: { $in: [oid(folders.B._id), oid(folders.C._id)] } }, { $set: { trashed: true } });
-      await ctx.collections.folders.updateOne({ _id: oid(folders.Other._id) }, { $set: { trashed: true } });
-      await ctx.collections.files.updateOne({ _id: oid(other.body._id) }, { $set: { "metadata.trashed": true } });
+      await ctx.db.updateFolder(folders.A._id, { trashed: true, parent: "/" });
+      for (const f of [folders.B, folders.C, folders.Other]) await ctx.db.updateFolder(f._id, { trashed: true });
+      await ctx.db.updateFile(other.body._id, { "metadata.trashed": true });
       return tree;
     };
 
@@ -734,10 +744,7 @@ describe("folders: permanent delete", () => {
 
   test("deleting a folder whose file has no thumbnail document left still deletes everything", async () => {
     const { user, folders, files } = await buildTree();
-    await ctx.collections.files.updateOne(
-      { _id: oid(files.a._id) },
-      { $set: { "metadata.hasThumbnail": true, "metadata.thumbnailID": "5f7e5d8d1f962d5a0f5e8a9e" } }
-    );
+    await withGoneThumbnail(user, files.a._id);
     fs.rmSync(harness.storedPathFor(files.b));
     const res = await del(user.cookie, "/folder-service/remove", { id: folders.A._id });
     expect(res.status).toBe(200);
@@ -806,8 +813,8 @@ describe("empty trash", () => {
     const after = await request().get("/file-service/storage-usage").set("Cookie", user.cookie);
     expect(after.body.myDrive).toBe(32);
 
-    expect(await ctx.collections.files.countDocuments({ "metadata.owner": theirs.user.id })).toBe(5);
-    expect(await ctx.collections.folders.countDocuments({ owner: theirs.user.id })).toBe(5);
+    expect(await ctx.db.countFiles({ owner: theirs.user.id })).toBe(5);
+    expect(await ctx.db.countFolders({ owner: theirs.user.id })).toBe(5);
     for (const f of Object.values(theirs.files)) expect(blobExists(f)).toBe(true);
   });
 
@@ -817,15 +824,12 @@ describe("empty trash", () => {
     const res = await request().delete("/folder-service/empty-trash").set("Cookie", user.cookie);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ files: 0, folders: 0 });
-    expect(await ctx.collections.files.countDocuments({ "metadata.owner": user.id })).toBe(5);
+    expect(await ctx.db.countFiles({ owner: user.id })).toBe(5);
   });
 
   test("tolerates missing blobs and thumbnail documents", async () => {
     const { user, folders, files } = await buildTree();
-    await ctx.collections.files.updateOne(
-      { _id: oid(files.b._id) },
-      { $set: { "metadata.hasThumbnail": true, "metadata.thumbnailID": "5f7e5d8d1f962d5a0f5e8a9e" } }
-    );
+    await withGoneThumbnail(user, files.b._id);
     fs.rmSync(harness.storedPathFor(files.a));
     await patch(user.cookie, "/folder-service/trash", { id: folders.A._id });
     const res = await del(user.cookie, "/folder-service/empty-trash");
@@ -837,7 +841,7 @@ describe("empty trash", () => {
     const { user } = await buildTree();
     const res = await request().delete("/folder-service/remove-all").set("Cookie", user.cookie);
     expect(res.status).toBe(404);
-    expect(await ctx.collections.files.countDocuments({ "metadata.owner": user.id })).toBe(5);
+    expect(await ctx.db.countFiles({ owner: user.id })).toBe(5);
   });
 });
 

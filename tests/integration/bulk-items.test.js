@@ -22,10 +22,10 @@ const send = (method, url, body) =>
   request()[method](url).set("Cookie", user.cookie).send(body);
 
 const rowsOf = async (rootName) => {
-  const root = await ctx.collections.folders.findOne({ owner: user.id, name: rootName });
+  const root = await ctx.db.findFolder({ owner: user.id, name: rootName });
   const rootID = root._id.toString();
-  const folders = await ctx.collections.folders.find({ owner: user.id, parentList: rootID }).toArray();
-  const files = await ctx.collections.files.find({ "metadata.owner": user.id, "metadata.parentList": { $regex: rootID } }).toArray();
+  const folders = await ctx.db.findFolders({ owner: user.id, under: rootID });
+  const files = await ctx.db.findFiles({ owner: user.id, under: rootID });
   return { root, folders: [root, ...folders], files };
 };
 
@@ -76,8 +76,8 @@ test("trash, restore and delete 500 nested items given by type and id only", asy
   const stored = harness.storedFileNames().length;
   const removed = await send("delete", "/file-service/remove-multi", { items });
   expect(removed.status).toBe(200);
-  expect(await ctx.collections.folders.countDocuments({ owner: user.id, name: { $in: ["Bulk", "a1", "b1"] } })).toBe(0);
-  expect(await ctx.collections.files.countDocuments({ _id: { $in: tree.files.map((f) => f._id) } })).toBe(0);
+  expect(await ctx.db.countFolders({ owner: user.id, name: ["Bulk", "a1", "b1"] })).toBe(0);
+  expect(await ctx.db.countFiles({ _id: tree.files.map((f) => f._id) })).toBe(0);
   expect(harness.storedFileNames().length).toBeLessThanOrEqual(stored - 485);
 });
 
@@ -88,10 +88,10 @@ test("move 500 items given by type and id only", async () => {
     entries.push({ path: `Src/f${i}.txt`, data: Buffer.from(`m ${i}`) });
   }
   expect((await uploadFolder(user.cookie, entries)).status).toBe(200);
-  const src = await ctx.collections.folders.findOne({ owner: user.id, name: "Src" });
+  const src = await ctx.db.findFolder({ owner: user.id, name: "Src" });
   const folders = [];
   for (let i = 0; i < 20; i++) folders.push(await createFolder(user.cookie, `d${i}`, src._id.toString()));
-  const files = await ctx.collections.files.find({ "metadata.owner": user.id, "metadata.parent": src._id.toString() }).toArray();
+  const files = await ctx.db.findFiles({ owner: user.id, parent: src._id.toString() });
   const items = [
     ...folders.map((f) => ({ type: "folder", id: f._id })),
     ...files.map((f) => ({ type: "file", id: f._id.toString() })),
@@ -100,9 +100,9 @@ test("move 500 items given by type and id only", async () => {
 
   const res = await send("patch", "/file-service/move-multi", { items, parentID: dest._id });
   expect(res.status).toBe(200);
-  expect(await ctx.collections.files.countDocuments({ "metadata.parent": dest._id })).toBe(480);
-  expect(await ctx.collections.folders.countDocuments({ parent: dest._id })).toBe(20);
-  const moved = await ctx.collections.files.findOne({ "metadata.parent": dest._id });
+  expect(await ctx.db.countFiles({ parent: dest._id })).toBe(480);
+  expect(await ctx.db.countFolders({ parent: dest._id })).toBe(20);
+  const moved = await ctx.db.findFile({ parent: dest._id });
   expect(moved.metadata.parentList).toBe(["/", dest._id].join(","));
 });
 
@@ -115,6 +115,6 @@ test("500 items with their file objects attached (what the web app sent before) 
   const items = Array.from({ length: 500 }, () => ({ type: "file", id: sample._id, file: sample, folder: null }));
   const res = await send("patch", "/file-service/trash-multi", { items });
   expect(res.status).toBe(413);
-  const row = await ctx.collections.files.findOne({ _id: new ctx.mongoose.Types.ObjectId(sample._id) });
+  const row = await ctx.db.file(sample._id);
   expect(row.metadata.trashed).toBeFalsy();
 });

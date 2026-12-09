@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import Thumbnail from "../../../models/thumbnail-model";
+import ThumbnailDB from "../../../db/postgres/thumbnailDB";
 import sharp from "sharp";
 import { FileInterface } from "../../../models/file-model";
 import { UserInterface } from "../../../models/user-model";
@@ -8,11 +8,12 @@ import { createGenericParams } from "./storageHelper";
 import { writeSettled } from "../actions/S3-actions";
 import { FilesystemActions } from "../actions/file-system-actions";
 import { EventEmitter } from "stream";
-import FileDB from "../../../db/mongoDB/fileDB";
+import FileDB from "../../../db/postgres/fileDB";
 import { getStorageActions } from "../actions/helper-actions";
 import { getFSStoragePath } from "../../../utils/getFSStoragePath";
 
 const fileDB = new FileDB();
+const thumbnailDB = new ThumbnailDB();
 
 const storageActions = getStorageActions();
 
@@ -66,7 +67,7 @@ const processData = (
         return;
       }
       try {
-        const thumbnailModel = new Thumbnail({
+        const thumbnail = await thumbnailDB.createThumbnail({
           name: filename,
           owner: user._id,
           IV: thumbnailIV,
@@ -74,15 +75,10 @@ const processData = (
           s3ID: thumbnailFilename,
         });
 
-        await thumbnailModel.save();
-
-        const updatedFile = await fileDB.setThumbnail(
-          file._id!.toString(),
-          thumbnailModel._id.toString()
-        );
+        const updatedFile = await fileDB.setThumbnail(file._id, thumbnail._id);
 
         if (!updatedFile) {
-          await Thumbnail.deleteOne({ _id: thumbnailModel._id });
+          await thumbnailDB.removeThumbnail(user._id, thumbnail._id);
           throw new Error("Thumbnail Not Set");
         }
 

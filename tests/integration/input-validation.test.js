@@ -72,7 +72,7 @@ describe("items of the *-multi endpoints", () => {
       expect({ items, status: res.status }).toEqual({ items, status: 400 });
     }
     // Nothing was changed.
-    const row = await ctx.collections.files.findOne({ _id: new ctx.mongoose.Types.ObjectId(file._id) });
+    const row = await ctx.db.file(file._id);
     expect(row.metadata.trashed).toBeFalsy();
   });
 

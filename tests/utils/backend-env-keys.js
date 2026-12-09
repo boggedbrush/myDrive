@@ -1,4 +1,8 @@
-/** Every environment variable the backend reads (env.ts, server*.ts, get-key.ts). */
+/**
+ * Every environment variable the backend reads (env.ts, server*.ts,
+ * get-key.ts, db/postgres/pool.ts and startup.ts, and the libpq variables
+ * that node-postgres falls back to).
+ */
 module.exports = [
   "KEY",
   "NEW_KEY",
@@ -8,14 +12,22 @@ module.exports = [
   "BLOCK_CREATE_ACCOUNT",
   "ROOT",
   "URL",
-  "MONGODB_URL",
+  "DATABASE_URL",
+  "DATABASE_SSL",
+  "DATABASE_SSL_CA",
+  "DATABASE_POOL_SIZE",
+  "DATABASE_WAIT_SECONDS",
+  "PGHOST",
+  "PGPORT",
+  "PGUSER",
+  "PGPASSWORD",
+  "PGDATABASE",
+  "PGSSLMODE",
   "DB_TYPE",
   "FS_DIRECTORY",
   "S3_ID",
   "S3_KEY",
   "S3_BUCKET",
-  "USE_DOCUMENT_DB",
-  "DOCUMENT_DB_BUNDLE",
   "SENDGRID_KEY",
   "SENDGRID_EMAIL",
   "REMOTE_URL",

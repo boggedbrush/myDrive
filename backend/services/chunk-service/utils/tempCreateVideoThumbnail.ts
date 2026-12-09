@@ -1,13 +1,11 @@
-import mongoose from "../../../db/connections/mongoose";
 import crypto from "crypto";
-import Thumbnail from "../../../models/thumbnail-model";
+import ThumbnailDB from "../../../db/postgres/thumbnailDB";
+import FileDB from "../../../db/postgres/fileDB";
 import sharp from "sharp";
 import { FileInterface } from "../../../models/file-model";
 import { UserInterface } from "../../../models/user-model";
 import fs from "fs";
 import env from "../../../enviroment/env";
-import { ObjectId } from "mongodb";
-import File from "../../../models/file-model";
 import ffmpeg from "fluent-ffmpeg";
 import { writeSettled } from "../actions/S3-actions";
 import { FilesystemActions } from "../actions/file-system-actions";
@@ -16,6 +14,8 @@ import { getStorageActions } from "../actions/helper-actions";
 import { getFSStoragePath } from "../../../utils/getFSStoragePath";
 
 const storageActions = getStorageActions();
+const thumbnailDB = new ThumbnailDB();
+const fileDB = new FileDB();
 
 const tempCreateVideoThumbnail = (
   file: FileInterface,
@@ -105,7 +105,7 @@ const tempCreateVideoThumbnail = (
     const handleFinish = async () => {
       if (failed) return;
       try {
-        const thumbnailModel = new Thumbnail({
+        const thumbnail = await thumbnailDB.createThumbnail({
           name: filename,
           owner: user._id,
           IV: thumbnailIV,
@@ -113,21 +113,10 @@ const tempCreateVideoThumbnail = (
           s3ID: thumbnailFilename,
         });
 
-        await thumbnailModel.save();
-        if (!file._id) throw new Error("File has no id");
-        const updatedFile = await File.findOneAndUpdate(
-          {
-            _id: new ObjectId(file._id),
-            "metadata.owner": user._id.toString(),
-          },
-          {
-            $set: {
-              "metadata.hasThumbnail": true,
-              "metadata.thumbnailID": thumbnailModel._id,
-              "metadata.isVideo": true,
-            },
-          },
-          { returnDocument: "after" }
+        const updatedFile = await fileDB.setVideoThumbnail(
+          file._id,
+          user._id,
+          thumbnail._id
         );
 
         await attemptToRemoveTempDirectory();

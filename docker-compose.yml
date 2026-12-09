@@ -23,27 +23,54 @@ services:
         #     - 8080
         env_file:
             - .env # Copy .env.example to .env and fill in the values
-
-    mongo:
-        image: mongo:8
-        container_name: mongo
-        restart: always
         environment:
-            MONGO_INITDB_ROOT_USERNAME: username
-            MONGO_INITDB_ROOT_PASSWORD: password
+            # The database below. The password is POSTGRES_PASSWORD from .env.
+            PGHOST: postgres
+            PGPORT: "5432"
+            PGUSER: mydrive
+            PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
+            PGDATABASE: mydrive
+        depends_on:
+            postgres:
+                condition: service_healthy
+
+    postgres:
+        image: postgres:17-alpine
+        container_name: mydrive-postgres
+        restart: unless-stopped
+        environment:
+            POSTGRES_USER: mydrive
+            POSTGRES_DB: mydrive
+            # Read from .env; compose refuses to start without it.
+            POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
+        # Settings for a small server or NAS (about 512 MB of RAM for
+        # PostgreSQL). Raise shared_buffers (about 1/4 of the RAM you can
+        # give it) and effective_cache_size on a larger machine.
+        command:
+            - postgres
+            - -c
+            - shared_buffers=128MB
+            - -c
+            - effective_cache_size=384MB
+            - -c
+            - work_mem=8MB
+            - -c
+            - maintenance_work_mem=64MB
+            - -c
+            - max_connections=50
         expose:
-            - 27017
+            - 5432
         volumes:
-            - db-data:/data/db
+            - mydrive-postgres:/var/lib/postgresql/data
         healthcheck:
-            test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
-            timeout: 10s
+            test: ["CMD-SHELL", "pg_isready -U mydrive -d mydrive"]
             interval: 10s
+            timeout: 5s
             retries: 10
-            start_period: 10s
+            start_period: 30s
 
 # Use the following volumes section if you want to use named volumes.
 volumes:
     mydrive-data:
     mydrive-temp:
-    db-data:
+    mydrive-postgres:

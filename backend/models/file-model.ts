@@ -1,82 +1,14 @@
-import mongoose, { Document } from "mongoose";
-import { Binary, ObjectId } from "mongodb";
-
-const fileSchema = new mongoose.Schema({
-  length: {
-    type: Number,
-    required: true,
-  },
-  chunkSize: {
-    type: Number,
-  },
-  uploadDate: {
-    type: Date,
-    required: true,
-  },
-  filename: {
-    type: String,
-    required: true,
-    validate(value: any) {
-      if (!value || value.length === 0 || value.length >= 256) {
-        throw new Error(
-          "Filename is required and length must be greater than 0 and 256 characters max"
-        );
-      }
-    },
-  },
-  metadata: {
-    type: {
-      owner: {
-        type: String,
-        required: true,
-      },
-      parent: {
-        type: String,
-        required: true,
-      },
-      parentList: {
-        type: String,
-        required: true,
-      },
-      hasThumbnail: {
-        type: Boolean,
-        required: true,
-      },
-      isVideo: {
-        type: Boolean,
-        required: true,
-      },
-      thumbnailID: String,
-      size: {
-        type: Number,
-        required: true,
-      },
-      IV: {
-        type: Buffer,
-        required: true,
-      },
-      linkType: String,
-      link: String,
-      filePath: String,
-      s3ID: String,
-      personalFile: Boolean,
-      trashed: Boolean,
-      // Same meaning as trashedAt / trashedWith on folders.
-      trashedAt: Date,
-      trashedWith: String,
-      processingFile: Boolean,
-      // Set while the file is being deleted for good (a claim id, see
-      // StorageService in chunk-service.ts): it can no longer be restored,
-      // and its row goes once its blobs are gone.
-      deleting: String,
-    },
-    required: true,
-  },
-});
-
+/**
+ * A file as the services and the HTTP API see it: the document shape of
+ * myDrive 4.x (fs.files in MongoDB), built from a row of the files table
+ * (see db/postgres/fileDB.ts). parentList is not stored; it is derived from
+ * the folder tree when the file is read.
+ */
 export interface FileMetadateInterface {
   owner: string;
+  /** "/" or the id of the folder the file is in. */
   parent: string;
+  /** "/" followed by the ids of the folders above the file, comma-joined. */
   parentList: string;
   hasThumbnail: boolean;
   isVideo: boolean;
@@ -87,7 +19,6 @@ export interface FileMetadateInterface {
   link?: string;
   filePath?: string;
   s3ID?: string;
-  personalFile?: boolean;
   trashed?: boolean | null;
   trashedAt?: Date;
   trashedWith?: string;
@@ -95,41 +26,68 @@ export interface FileMetadateInterface {
   deleting?: string;
 }
 
-export interface FileInterface
-  extends mongoose.Document<mongoose.Types.ObjectId> {
+export interface FileInterface {
+  _id: string;
   length: number;
-  chunkSize: number;
-  uploadDate: string;
+  chunkSize?: number;
+  uploadDate: Date;
   filename: string;
-  lastErrorObject: { updatedExisting: any };
   metadata: FileMetadateInterface;
+  toJSON(): Record<string, unknown>;
 }
 
-fileSchema.index(
-  { "metadata.owner": 1, "metadata.parent": 1, filename: 1 },
-  { collation: { locale: "en", strength: 2 }, background: true }
-);
-fileSchema.index(
-  { "metadata.owner": 1, "metadata.parent": 1, uploadDate: 1 },
-  { background: true }
-);
-fileSchema.index({ "metadata.trashed": 1 }, { background: true });
-fileSchema.index({ "metadata.hasThumbnail": 1 }, { background: true });
+export class FileDoc implements FileInterface {
+  _id: string;
+  length: number;
+  chunkSize?: number;
+  uploadDate: Date;
+  filename: string;
+  metadata: FileMetadateInterface;
 
-// Responses never carry where or how a file is stored.
-fileSchema.set("toJSON", {
-  transform: (_doc: unknown, ret: { metadata?: Record<string, unknown> }) => {
-    if (ret.metadata) {
-      delete ret.metadata.filePath;
-      delete ret.metadata.s3ID;
-      delete ret.metadata.IV;
-      delete ret.metadata.deleting;
-    }
-    return ret;
-  },
-});
+  constructor(fields: Omit<FileInterface, "toJSON">) {
+    this._id = fields._id;
+    this.length = fields.length;
+    if (fields.chunkSize !== undefined) this.chunkSize = fields.chunkSize;
+    this.uploadDate = fields.uploadDate;
+    this.filename = fields.filename;
+    this.metadata = fields.metadata;
+  }
 
-const File = mongoose.model<FileInterface>("fs.files", fileSchema);
+  /**
+   * The response shape of 4.x. Where and how the file is stored (filePath,
+   * s3ID, IV) and the deletion claim are never sent.
+   */
+  toJSON() {
+    const m = this.metadata;
+    const metadata: Record<string, unknown> = {
+      owner: m.owner,
+      parent: m.parent,
+      parentList: m.parentList,
+      hasThumbnail: m.hasThumbnail,
+      isVideo: m.isVideo,
+      thumbnailID: m.thumbnailID ?? "",
+      size: m.size,
+    };
+    if (m.linkType) metadata.linkType = m.linkType;
+    if (m.link) metadata.link = m.link;
+    // Missing when never trashed, null right after a restore (as 4.x).
+    if (m.trashed) metadata.trashed = true;
+    else if (m.trashed === null) metadata.trashed = null;
+    if (m.trashedAt) metadata.trashedAt = m.trashedAt;
+    if (m.trashedWith) metadata.trashedWith = m.trashedWith;
+    if (m.processingFile) metadata.processingFile = true;
+    return {
+      _id: this._id,
+      filename: this.filename,
+      uploadDate: this.uploadDate,
+      length: this.length,
+      ...(this.chunkSize !== undefined ? { chunkSize: this.chunkSize } : {}),
+      metadata,
+      __v: 0,
+    };
+  }
+}
 
-export default File;
-module.exports = File;
+/** Same rule as the 4.x schema validator (length in UTF-16 code units). */
+export const validFileName = (name: unknown): name is string =>
+  typeof name === "string" && name.length > 0 && name.length < 256;

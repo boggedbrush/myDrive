@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 const MINUTE = 60 * 1000;
-const userRow = (email) => ctx.collections.users.findOne({ email });
+const userRow = (email) => ctx.db.user(email);
 const me = (cookie) => request().get("/user-service/user").set("Cookie", cookie);
 const refresh = (refreshCookie, uuid = "s") =>
   request().post("/user-service/get-token").set("Cookie", refreshCookie).set("uuid", uuid);
@@ -56,7 +56,7 @@ describe("video tokens", () => {
     expect((await stream(videoCookie, video._id)).status).toBe(206);
     // As logout-all, a password change or a reset set it; the stored video
     // token is left in place, as a write racing with them could leave it.
-    await ctx.collections.users.updateOne({ email: u.email }, { $set: { tokensValidAfter: Date.now() + 1000 } });
+    await ctx.db.updateUser(u.email, { tokensValidAfter: Date.now() + 1000 });
     expect((await userRow(u.email)).tempTokens).toHaveLength(1);
     expect((await stream(videoCookie, video._id)).status).toBe(401);
   });
@@ -68,7 +68,7 @@ describe("video tokens", () => {
     expect((await userRow(u.email)).tempTokens[0].sid).toBe(sid);
     // The session's refresh entries are gone (logout), its video token is
     // not (stored by a request authenticated just before the logout).
-    await ctx.collections.users.updateOne({ email: u.email }, { $pull: { tokens: { sid } } });
+    await ctx.db.removeRefreshTokens(u.email, sid);
     expect((await stream(videoCookie, video._id)).status).toBe(401);
   });
 

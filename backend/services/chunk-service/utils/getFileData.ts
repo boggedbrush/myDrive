@@ -6,7 +6,7 @@ import NotFoundError from "../../../utils/NotFoundError";
 import crypto from "crypto";
 import { createGenericParams } from "./storageHelper";
 import { getStorageActions } from "../actions/helper-actions";
-import FileDB from "../../../db/mongoDB/fileDB";
+import FileDB from "../../../db/postgres/fileDB";
 import { FileInterface } from "../../../models/file-model";
 import { attachmentDisposition } from "../../../utils/sanitizeFilename";
 
@@ -154,7 +154,7 @@ const getFileData = async (
   fileID: string,
   user: UserInterface
 ) => {
-  const currentFile = await fileDB.getFileInfo(fileID, user._id.toString());
+  const currentFile = await fileDB.getFileInfo(fileID, user._id);
 
   if (!currentFile) throw new NotFoundError("File not found");
 

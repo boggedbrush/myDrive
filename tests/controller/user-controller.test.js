@@ -1,6 +1,6 @@
 const request = require("supertest");
-const mongoose = require("mongoose");
 const harness = require("../utils/harness");
+const db = require("../utils/db");
 const { envFileFix } = require("../utils/db-setup");
 
 let app;
@@ -15,9 +15,7 @@ describe("File Controller", () => {
   });
 
   beforeEach(async () => {
-    await mongoose.model("fs.files").deleteMany({});
-    await mongoose.model("Folder").deleteMany({});
-    await mongoose.model("User").deleteMany({});
+    await db.deleteAllUsers();
     envFileFix(env);
 
     user = await request(app)
@@ -141,9 +139,7 @@ describe("File Controller", () => {
 
       expect(userResponse.status).toBe(201);
 
-      const userDbCheck = await mongoose.model("User").findOne({
-        _id: userResponse.body.user._id,
-      });
+      const userDbCheck = await db.userById(userResponse.body.user._id);
 
       expect(userDbCheck.email).toBe(userResponse.body.user.email);
     });
@@ -348,9 +344,7 @@ describe("File Controller", () => {
 
   describe("Logout: POST /user-service/logout", () => {
     test("Should logout user", async () => {
-      const userDbCheck = await mongoose.model("User").findOne({
-        email: user.body.user.email,
-      });
+      const userDbCheck = await db.user(user.body.user.email);
 
       expect(userDbCheck.tokens.length).toBe(1);
 
@@ -359,9 +353,7 @@ describe("File Controller", () => {
         .set("Cookie", authToken)
         .send();
 
-      const userDbCheck2 = await mongoose.model("User").findOne({
-        email: user.body.user.email,
-      });
+      const userDbCheck2 = await db.user(user.body.user.email);
 
       expect(userDbCheck2.tokens.length).toBe(0);
       expect(logoutResponse.status).toBe(200);
@@ -382,9 +374,7 @@ describe("File Controller", () => {
         password: "test1234",
       });
 
-      const userDbCheck = await mongoose.model("User").findOne({
-        email: user.body.user.email,
-      });
+      const userDbCheck = await db.user(user.body.user.email);
 
       expect(userDbCheck.tokens.length).toBe(2);
 
@@ -393,9 +383,7 @@ describe("File Controller", () => {
         .set("Cookie", authToken)
         .send();
 
-      const userDbCheck2 = await mongoose.model("User").findOne({
-        email: user.body.user.email,
-      });
+      const userDbCheck2 = await db.user(user.body.user.email);
 
       expect(userDbCheck2.tokens.length).toBe(0);
       expect(logoutAllResponse.status).toBe(200);

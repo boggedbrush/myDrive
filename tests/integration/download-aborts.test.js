@@ -28,7 +28,7 @@ beforeAll(async () => {
   const up = await uploadFile(user.cookie, { name: "big.bin", data: BIG });
   expect(up.status).toBe(200);
   big = up.body;
-  bigDoc = await ctx.collections.files.findOne({ _id: new ctx.mongoose.Types.ObjectId(big._id) });
+  bigDoc = await ctx.db.file(big._id);
 });
 
 /** Descriptors of this process open on files in the storage directory. */
@@ -99,7 +99,7 @@ describe("aborted downloads close the stored file", () => {
   procTest("thumbnail", async () => {
     // A thumbnail document whose blob is large (the big file's), so that
     // the client can leave while it is being read.
-    const { insertedId } = await ctx.collections.thumbnails.insertOne({
+    const { _id: insertedId } = await ctx.db.insertThumbnail({
       name: "big.bin",
       owner: user.id,
       IV: bigDoc.metadata.IV,
@@ -110,7 +110,7 @@ describe("aborted downloads close the stored file", () => {
       await abortAfterFirstBytes(`/file-service/thumbnail/${insertedId}`, user.cookie);
     }
     await expectNoOpenStoredFiles();
-    await ctx.collections.thumbnails.deleteOne({ _id: insertedId });
+    await ctx.db.deleteThumbnail(insertedId);
   });
 
   test("the server still serves complete downloads afterwards", async () => {
@@ -139,7 +139,7 @@ describe("public links", () => {
   test("a public download whose blob is missing is a 500, like the logged-in download", async () => {
     const up = await uploadFile(user.cookie, { name: "vanishing.txt", data: Buffer.from("gone") });
     const make = await request().patch(`/file-service/make-public/${up.body._id}`).set("Cookie", user.cookie);
-    const doc = await ctx.collections.files.findOne({ _id: new ctx.mongoose.Types.ObjectId(up.body._id) });
+    const doc = await ctx.db.file(up.body._id);
     fs.rmSync(harness.storedPathFor(doc));
     const res = await getBinary(`/file-service/public/download/${up.body._id}/${make.body.token}`).timeout(5000);
     expect(res.status).toBe(500);
@@ -157,7 +157,7 @@ describe("public links", () => {
       return openStoredFiles().length === 0;
     }, 5000);
 
-    const doc = await ctx.collections.files.findOne({ _id: bigDoc._id });
+    const doc = await ctx.db.file(bigDoc._id);
     expect(doc.metadata.link).toBe(token);
 
     const full = await getBinary(url);

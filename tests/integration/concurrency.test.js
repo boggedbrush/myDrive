@@ -3,7 +3,8 @@
  * interrupted midway, must not lose data or leave items that are neither
  * listed anywhere nor recoverable:
  * - empty trash vs. restore,
- * - concurrent folder moves (no cycles), also past the in-process lock,
+ * - concurrent folder moves (no cycles), also from separate service
+ *   instances,
  * - items that are not in the trash below a trashed folder (what a race or
  *   an interrupted restore can leave) are not deleted with it,
  * - an interrupted folder restore leaves everything visible and can be
@@ -19,9 +20,8 @@ beforeAll(async () => {
   ctx = await harness.startApp();
 });
 
-const oid = (id) => new ctx.mongoose.Types.ObjectId(String(id));
-const fileRow = (id) => ctx.collections.files.findOne({ _id: oid(id) });
-const folderRow = (id) => ctx.collections.folders.findOne({ _id: oid(id) });
+const fileRow = (id) => ctx.db.file(id);
+const folderRow = (id) => ctx.db.folder(id);
 const patch = (cookie, url, body) => request().patch(url).set("Cookie", cookie).send(body);
 const del = (cookie, url, body) => request().delete(url).set("Cookie", cookie).send(body);
 const put = async (cookie, name, parent = "/") => {
@@ -48,9 +48,9 @@ const until = (fn, timeoutMs = 20000) =>
  * the trash.
  */
 const expectTrashConsistent = async (userID) => {
-  const trashedFolders = await ctx.collections.folders.find({ owner: userID, trashed: true }).toArray();
+  const trashedFolders = await ctx.db.findFolders({ owner: userID, trashed: true });
   const trashedIDs = new Set(trashedFolders.map((f) => f._id.toString()));
-  const files = await ctx.collections.files.find({ "metadata.owner": userID, "metadata.trashed": true }).toArray();
+  const files = await ctx.db.findFiles({ owner: userID, trashed: true });
   const orphans = [
     ...trashedFolders.filter((f) => f.trashedWith && !trashedIDs.has(f.trashedWith)).map((f) => f.name),
     ...files.filter((f) => f.metadata.trashedWith && !trashedIDs.has(f.metadata.trashedWith)).map((f) => f.filename),
@@ -104,10 +104,11 @@ describe("items not in the trash below a trashed folder", () => {
     const live = await put(user.cookie, "live.txt", S._id);
     const binned = await put(user.cookie, "binned.txt", F._id);
     await patch(user.cookie, "/folder-service/trash", { id: F._id });
-    await ctx.collections.files.updateOne(
-      { _id: live._id },
-      { $set: { "metadata.trashed": null }, $unset: { "metadata.trashedAt": "", "metadata.trashedWith": "" } }
-    );
+    await ctx.db.updateFile(live._id, {
+      "metadata.trashed": null,
+      "metadata.trashedAt": undefined,
+      "metadata.trashedWith": undefined,
+    });
     return { user, F, S, live, binned };
   };
 
@@ -150,7 +151,7 @@ describe("items not in the trash below a trashed folder", () => {
     await patch(user.cookie, "/folder-service/trash", { id: F._id });
     // F is back, x is still marked as trashed with it (not listed anywhere
     // in the trash).
-    await ctx.collections.folders.updateOne({ _id: oid(F._id) }, { $set: { trashed: null }, $unset: { trashedAt: "" } });
+    await ctx.db.updateFolder(F._id, { trashed: null, trashedAt: undefined });
     const res = await del(user.cookie, "/folder-service/empty-trash");
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ files: 0, folders: 0 });
@@ -206,23 +207,30 @@ describe("an interrupted folder restore", () => {
     const y = await put(user.cookie, "y.txt", S._id);
     await patch(user.cookie, "/folder-service/trash", { id: F._id });
 
-    // The step that takes the files out of the trash fails once.
-    const File = ctx.mongoose.model("fs.files");
-    const original = File.updateMany;
-    let failed = false;
-    File.updateMany = function (filter, update, ...rest) {
-      if (!failed && update && update.$set && update.$set["metadata.trashed"] === null) {
-        failed = true;
-        return Promise.reject(new Error("simulated failure"));
-      }
-      return original.call(this, filter, update, ...rest);
-    };
+    // The step that takes the files out of the trash fails, in the database
+    // itself. The sequence counts the failures (sequences are not rolled
+    // back with the transaction).
+    await ctx.db.query("CREATE SEQUENCE test_restore_failures");
+    await ctx.db.query(`
+      CREATE FUNCTION test_fail_restore() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF OLD.trashed AND NOT NEW.trashed THEN
+          PERFORM nextval('test_restore_failures');
+          RAISE EXCEPTION 'simulated failure';
+        END IF;
+        RETURN NEW;
+      END $$`);
+    await ctx.db.query(
+      "CREATE TRIGGER test_fail_restore BEFORE UPDATE ON files FOR EACH ROW EXECUTE FUNCTION test_fail_restore()"
+    );
     let first;
     try {
       first = await patch(user.cookie, "/folder-service/restore", { id: F._id });
     } finally {
-      File.updateMany = original;
+      await ctx.db.query("DROP TRIGGER test_fail_restore ON files");
+      await ctx.db.query("DROP FUNCTION test_fail_restore()");
     }
+    const failed = (await ctx.db.query("SELECT is_called FROM test_restore_failures"))[0].is_called;
     expect(failed).toBe(true);
     expect(first.status).toBe(500);
     await expectTrashConsistent(user.id);
@@ -270,10 +278,11 @@ describe("concurrent folder moves", () => {
     }
   });
 
-  // Two server processes do not share the per-user lock. The services'
-  // unlocked variants stand in for them here: the database-level guard
-  // (conditional update of the parent, then a walk up the new parent's
-  // chain) must still prevent the cycle.
+  // Two separate service instances, called directly (not through the
+  // HTTP routes), stand in for two server processes: the per-user lock is
+  // taken in the database (a transaction-scoped advisory lock), so it must
+  // still serialize the moves and prevent the cycle. multi-instance.test.js
+  // runs the same race through two complete app instances.
   test("without the in-process lock, the database guard still prevents the cycle", async () => {
     const FolderService = harness.distRequire("services/folder-service/folder-service").default;
     const one = new FolderService();

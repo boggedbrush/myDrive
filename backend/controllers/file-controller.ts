@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from "express";
 import FileService from "../services/file-service/file-service";
-import User, { UserInterface } from "../models/user-model";
+import { UserInterface } from "../models/user-model";
+import UserDB from "../db/postgres/userDB";
 import {
   createStreamVideoCookie,
   removeStreamVideoCookie,
@@ -10,6 +11,7 @@ import streamToBuffer from "../utils/streamToBuffer";
 import NotAuthorizedError from "../utils/NotAuthorizedError";
 import { FileListQueryType } from "../types/file-types";
 
+const userDB = new UserDB();
 const fileService = new FileService();
 type userAccessType = {
   _id: string;
@@ -321,10 +323,7 @@ class FileController {
         throw new NotAuthorizedError("No Access Token");
       }
 
-      await User.updateOne(
-        { _id: userID },
-        { $pull: { tempTokens: { token: accessTokenStreamVideo } } }
-      );
+      await userDB.removeVideoToken(userID, accessTokenStreamVideo);
 
       removeStreamVideoCookie(res);
 

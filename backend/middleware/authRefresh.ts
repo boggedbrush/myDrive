@@ -1,10 +1,11 @@
 import jwt from "jsonwebtoken";
-import User, { UserInterface } from "../models/user-model";
+import { UserInterface } from "../models/user-model";
+import UserDB from "../db/postgres/userDB";
 import env from "../enviroment/env";
 import { Request, Response, NextFunction } from "express";
-import { ObjectId } from "mongodb";
-import mongoose from "mongoose";
 import { revokeSession, ROTATION_GRACE_MS } from "./utils/session";
+
+const userDB = new UserDB();
 
 interface RequestType extends Request {
   user?: UserInterface;
@@ -21,7 +22,7 @@ type jwtType = {
 };
 
 const removeOldTokens = async (
-  userID: mongoose.Types.ObjectId,
+  userID: string,
   uuid: string | undefined,
   oldTime: number
 ) => {
@@ -33,10 +34,7 @@ const removeOldTokens = async (
 
     if (uuid === "unknown") return;
 
-    await User.updateOne(
-      { _id: userID },
-      { $pull: { tokens: { uuid, time: { $lt: minusTime } } } }
-    );
+    await userDB.removeOldRefreshTokens(userID, uuid, minusTime);
   } catch (e) {
     console.log("cannot remove old tokens", e);
   }
@@ -57,7 +55,7 @@ const authRefresh = async (
 
     const time = decoded.time;
 
-    const user = await User.findById(new ObjectId(decoded._id));
+    const user = await userDB.getUserInfo(decoded._id);
 
     if (!user) throw new Error("No User");
 
@@ -68,9 +66,7 @@ const authRefresh = async (
       decoded.iv
     );
 
-    const entry = user.tokens.find(
-      (token: { token: string }) => token.token === encryptedToken
-    );
+    const entry = await userDB.getRefreshToken(user._id, encryptedToken);
 
     if (!entry) {
       // A token of a session whose entry is gone: either the session ended

@@ -45,7 +45,6 @@ if (process.env.SSL === "true") {
 
 server = http.createServer(app);
 
-require("../db/connections/mongoose");
 
 // Behind a reverse proxy, TRUST_PROXY tells Express which proxies' headers
 // (X-Forwarded-For, X-Forwarded-Proto) to believe; the client address they

@@ -1,9 +1,10 @@
 import jwt from "jsonwebtoken";
-import User, { UserInterface } from "../models/user-model";
+import { UserInterface } from "../models/user-model";
+import UserDB from "../db/postgres/userDB";
 import env from "../enviroment/env";
 import { Request, Response, NextFunction } from "express";
-import { ObjectId } from "mongodb";
-import mongoose from "mongoose";
+
+const userDB = new UserDB();
 
 interface RequestType extends Request {
   user?: UserInterface;
@@ -19,7 +20,7 @@ type jwtType = {
 };
 
 const removeOldTokens = async (
-  userID: mongoose.Types.ObjectId,
+  userID: string,
   uuid: string | undefined,
   oldTime: number
 ) => {
@@ -30,10 +31,7 @@ const removeOldTokens = async (
 
     if (uuid === "unknown") return;
 
-    await User.updateOne(
-      { _id: userID },
-      { $pull: { tempTokens: { uuid, time: { $lt: minusTime } } } }
-    );
+    await userDB.removeOldVideoTokens(userID, uuid, minusTime);
   } catch (e) {
     console.log("cannot remove old tokens", e);
   }
@@ -57,7 +55,7 @@ const authStreamVideo = async (
 
     const time = decoded.time;
 
-    const user = await User.findById(new ObjectId(decoded._id));
+    const user = await userDB.getUserInfo(decoded._id);
 
     if (!user) throw new Error("No User");
 
@@ -68,9 +66,7 @@ const authStreamVideo = async (
       decoded.iv
     );
 
-    const entry = user.tempTokens.find(
-      (token: { token: string }) => token.token === encryptedToken
-    );
+    const entry = await userDB.getVideoToken(user._id, encryptedToken);
 
     if (!entry) throw new Error("Access Token Not Found");
 
@@ -84,7 +80,7 @@ const authStreamVideo = async (
     // authenticated just before).
     if (
       entry.sid &&
-      !user.tokens.some((token: { sid?: string }) => token.sid === entry.sid)
+      !(await userDB.hasSession(user._id, entry.sid))
     ) {
       throw new Error("Access Token Not Found");
     }

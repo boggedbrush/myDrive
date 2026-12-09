@@ -1,8 +1,7 @@
 const request = require("supertest");
-const mongoose = require("mongoose");
 const harness = require("../utils/harness");
+const db = require("../utils/db");
 const { envFileFix } = require("../utils/db-setup");
-const { ObjectId } = require("mongodb");
 
 let app;
 let env;
@@ -43,8 +42,8 @@ describe("File Controller", () => {
   });
 
   beforeEach(async () => {
-    await mongoose.model("fs.files").deleteMany({});
-    await mongoose.model("Folder").deleteMany({});
+    await db.deleteAllFiles();
+    await db.deleteAllFolders();
 
     const folderResponse = await request(app)
       .post("/folder-service/create")
@@ -121,9 +120,7 @@ describe("File Controller", () => {
 
       expect(folderResponse.status).toBe(201);
 
-      const folderDbCheck = await mongoose.model("Folder").findOne({
-        _id: folderResponse.body._id,
-      });
+      const folderDbCheck = await db.folder(folderResponse.body._id);
 
       expect(folderDbCheck.name).toBe(folderResponse.body.name);
     });
@@ -180,9 +177,7 @@ describe("File Controller", () => {
 
       expect(folderResponse.status).toBe(201);
 
-      const folderDbCheck = await mongoose.model("Folder").findOne({
-        _id: folderResponse.body._id,
-      });
+      const folderDbCheck = await db.folder(folderResponse.body._id);
 
       expect(folderDbCheck.name).toBe(folderResponse.body.name);
       expect(folderDbCheck.parent).toBe("/");
@@ -198,9 +193,7 @@ describe("File Controller", () => {
 
       expect(folderResponse.status).toBe(201);
 
-      const folderDbCheck = await mongoose.model("Folder").findOne({
-        _id: folderResponse.body._id,
-      });
+      const folderDbCheck = await db.folder(folderResponse.body._id);
 
       expect(folderDbCheck.name).toBe(folderResponse.body.name);
       expect(folderDbCheck.parent).toBe(folder._id);
@@ -222,9 +215,7 @@ describe("File Controller", () => {
 
       expect(folderResponse.status).toBe(200);
 
-      const folderDbCheck = await mongoose.model("Folder").findOne({
-        _id: folder._id,
-      });
+      const folderDbCheck = await db.folder(folder._id);
 
       expect(folderDbCheck.name).toBe("newname.txt");
     });
@@ -239,9 +230,7 @@ describe("File Controller", () => {
 
       expect(folderResponse.status).toBe(200);
 
-      const folderDbCheck = await mongoose.model("Folder").findOne({
-        _id: folder2._id,
-      });
+      const folderDbCheck = await db.folder(folder2._id);
 
       expect(folderDbCheck.name).toBe("newname.txt");
     });
@@ -333,9 +322,7 @@ describe("File Controller", () => {
 
       expect(folderResponse.status).toBe(200);
 
-      const folderDbCheck = await mongoose.model("Folder").findOne({
-        _id: folder._id,
-      });
+      const folderDbCheck = await db.folder(folder._id);
 
       expect(folderDbCheck.trashed).toBe(true);
     });
@@ -349,9 +336,7 @@ describe("File Controller", () => {
 
       expect(folderResponse.status).toBe(200);
 
-      const folderDbCheck = await mongoose.model("Folder").findOne({
-        _id: folder2._id,
-      });
+      const folderDbCheck = await db.folder(folder2._id);
 
       expect(folderDbCheck.trashed).toBe(true);
     });
@@ -397,9 +382,7 @@ describe("File Controller", () => {
 
   describe("Restore folder: PATCH /folder-service/restore", () => {
     test("Should restore folder", async () => {
-      await mongoose
-        .model("Folder")
-        .updateOne({ _id: folder._id }, { $set: { trashed: true } });
+      await db.updateFolder(folder._id, { trashed: true });
 
       const folderResponse = await request(app)
         .patch(`/folder-service/restore`)
@@ -411,16 +394,12 @@ describe("File Controller", () => {
       expect(folderResponse.status).toBe(200);
       expect(folderResponse.body.trashed).toBeFalsy();
 
-      const folderDbCheck = await mongoose.model("Folder").findOne({
-        _id: folder._id,
-      });
+      const folderDbCheck = await db.folder(folder._id);
 
       expect(folderDbCheck.trashed).toBeFalsy();
     });
     test("Should restore user 2's folder", async () => {
-      await mongoose
-        .model("Folder")
-        .updateOne({ _id: folder2._id }, { $set: { trashed: true } });
+      await db.updateFolder(folder2._id, { trashed: true });
 
       const folderResponse = await request(app)
         .patch(`/folder-service/restore`)
@@ -432,9 +411,7 @@ describe("File Controller", () => {
       expect(folderResponse.status).toBe(200);
       expect(folderResponse.body.trashed).toBeFalsy();
 
-      const folderDbCheck = await mongoose.model("Folder").findOne({
-        _id: folder2._id,
-      });
+      const folderDbCheck = await db.folder(folder2._id);
 
       expect(folderDbCheck.trashed).toBeFalsy();
     });
@@ -669,9 +646,7 @@ describe("File Controller", () => {
           parent: "/",
         });
 
-      await mongoose
-        .model("Folder")
-        .updateOne({ _id: folder._id }, { $set: { trashed: true } });
+      await db.updateFolder(folder._id, { trashed: true });
 
       const folderResponse = await request(app)
         .get(`/folder-service/list?trashMode=true`)
@@ -712,9 +687,7 @@ describe("File Controller", () => {
 
       expect(folderResponse.status).toBe(200);
 
-      const folderDbCheck = await mongoose.model("Folder").findOne({
-        _id: folder._id,
-      });
+      const folderDbCheck = await db.folder(folder._id);
 
       expect(folderDbCheck.parent).toBe(folder2Response.body._id);
       expect(folderDbCheck.parentList.length).toBe(2);
@@ -781,8 +754,8 @@ describe("File Controller", () => {
 
       const folder2 = folder2Response.body;
 
-      const file = await mongoose.model("fs.files").create({
-        _id: new ObjectId("4eb88f29ecb8c9319ddca3c2"),
+      const file = await db.insertFile({
+        _id: "4eb88f29ecb8c9319ddca3c2",
         filename: "test.txt2",
         uploadDate: new Date(),
         length: 10000,
@@ -807,9 +780,7 @@ describe("File Controller", () => {
 
       expect(folderResponse.status).toBe(200);
 
-      const fileDbCheck = await mongoose.model("fs.files").findOne({
-        _id: file._id,
-      });
+      const fileDbCheck = await db.file(file._id);
 
       expect(fileDbCheck.metadata.parent).toBe(folder._id);
       expect(fileDbCheck.metadata.parentList).toBe(
@@ -837,8 +808,8 @@ describe("File Controller", () => {
 
       const folder3 = folder3Response.body;
 
-      const file = await mongoose.model("fs.files").create({
-        _id: new ObjectId("4eb88f29ecb8c9319ddca3c2"),
+      const file = await db.insertFile({
+        _id: "4eb88f29ecb8c9319ddca3c2",
         filename: "test.txt2",
         uploadDate: new Date(),
         length: 10000,
@@ -863,9 +834,7 @@ describe("File Controller", () => {
 
       expect(folderResponse.status).toBe(200);
 
-      const fileDbCheck = await mongoose.model("fs.files").findOne({
-        _id: file._id,
-      });
+      const fileDbCheck = await db.file(file._id);
 
       expect(fileDbCheck.metadata.parent).toBe(folder3._id);
       expect(fileDbCheck.metadata.parentList).toBe(
@@ -903,9 +872,7 @@ describe("File Controller", () => {
 
       expect(folderMoveResponse.status).toBe(200);
 
-      const folderDbCheck = await mongoose.model("Folder").findOne({
-        _id: folder2._id,
-      });
+      const folderDbCheck = await db.folder(folder2._id);
 
       expect(folderDbCheck.parent).toBe(folder._id);
       expect(folderDbCheck.parentList[0]).toBe("/");
@@ -953,9 +920,7 @@ describe("File Controller", () => {
 
       expect(folderMoveResponse.status).toBe(200);
 
-      const folderDbCheck = await mongoose.model("Folder").findOne({
-        _id: folder3._id,
-      });
+      const folderDbCheck = await db.folder(folder3._id);
 
       expect(folderDbCheck.parent).toBe(folder2._id);
       expect(folderDbCheck.parentList[0]).toBe("/");

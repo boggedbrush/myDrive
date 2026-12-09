@@ -145,7 +145,7 @@ class FolderController {
       const trashMode = query.trashMode === "true";
 
       const queryData: FolderListQueryType = {
-        userID: user._id.toString(),
+        userID: user._id,
         search,
         parent,
         trashMode,

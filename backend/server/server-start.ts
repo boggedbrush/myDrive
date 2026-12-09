@@ -4,11 +4,24 @@ installProcessHandlers();
 getEnvVariables();
 import getKey from "../key/get-key";
 import servers from "./server";
+import prepareDatabase from "../db/postgres/startup";
 
 const { server, serverHttps } = servers;
 
 const serverStart = async () => {
   await getKey();
+
+  // Requests are accepted only once the database is reachable and its
+  // schema is up to date.
+  try {
+    await prepareDatabase();
+  } catch (error) {
+    console.error(
+      "Could not prepare the database:",
+      error instanceof Error ? error.message : error
+    );
+    process.exit(1);
+  }
 
   console.log("ENV", process.env.NODE_ENV);
 

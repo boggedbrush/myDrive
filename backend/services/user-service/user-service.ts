@@ -1,9 +1,13 @@
-import User, { UserInterface } from "../../models/user-model";
+import crypto from "crypto";
+import User, {
+  normalizeEmail,
+  preparePassword,
+  validateEmail,
+} from "../../models/user-model";
 import bcrypt from "bcryptjs";
 import NotFoundError from "../../utils/NotFoundError";
 import InternalServerError from "../../utils/InternalServerError";
 import sendEmailVerification from "../../utils/sendVerificationEmail";
-import File from "../../models/file-model";
 import env from "../../enviroment/env";
 import jwt from "jsonwebtoken";
 import sendVerificationEmail from "../../utils/sendVerificationEmail";
@@ -13,6 +17,10 @@ import ConflictError from "../../utils/ConflictError";
 import NotAuthorizedError from "../../utils/NotAuthorizedError";
 import { revokeSession } from "../../middleware/utils/session";
 import { wrapDataKey } from "../../utils/userKeyWrap";
+import UserDB from "../../db/postgres/userDB";
+import { transaction } from "../../db/postgres/pool";
+
+const userDB = new UserDB();
 
 type UserDataType = {
   email: string;
@@ -24,12 +32,6 @@ type jwtType = {
   _id: string;
 };
 
-const uknownUserType = User as unknown;
-
-const UserStaticType = uknownUserType as {
-  findByCreds: (email: string, password: string) => Promise<UserInterface>;
-};
-
 class UserService {
   constructor() {}
 
@@ -37,7 +39,7 @@ class UserService {
     const email = userData.email;
     const password = userData.password;
 
-    const user = await UserStaticType.findByCreds(email, password);
+    const user = await userDB.findByCreds(email, password);
 
     if (!user) throw new NotFoundError("Cannot Find User");
 
@@ -59,7 +61,7 @@ class UserService {
     refreshToken: string | undefined,
     accessSession: string | undefined
   ) => {
-    const user = await User.findById(userID);
+    const user = await userDB.getUserInfo(userID);
 
     if (!user) throw new NotFoundError("Could Not Find User");
 
@@ -78,14 +80,9 @@ class UserService {
           encrpytionKey,
           decoded.iv
         );
-        const entry = user.tokens.find(
-          (token: { token: string }) => token.token === encryptedToken
-        );
+        const entry = await userDB.getRefreshToken(user._id, encryptedToken);
         if (entry?.sid) sessions.add(entry.sid);
-        await User.updateOne(
-          { _id: user._id },
-          { $pull: { tokens: { token: encryptedToken } } }
-        );
+        await userDB.removeRefreshToken(user._id, encryptedToken);
       } catch {
         // An expired or foreign refresh cookie: nothing to remove for it.
       }
@@ -96,15 +93,14 @@ class UserService {
 
   /** Ends every session of the user, including their access tokens. */
   logoutAll = async (userID: string) => {
-    const user = await User.findById(userID);
+    await transaction(async () => {
+      const user = await userDB.getUserInfo(userID, { forUpdate: true });
 
-    if (!user) throw new NotFoundError("Could Not Find User");
+      if (!user) throw new NotFoundError("Could Not Find User");
 
-    user.tokens = [];
-    user.tempTokens = [];
-    user.tokensValidAfter = Date.now();
-
-    await user.save();
+      await userDB.revokeAllSessions(user._id);
+      await userDB.setTokensValidAfter(user._id, Date.now());
+    });
   };
 
   create = async (userData: any, uuid: string | undefined) => {
@@ -112,21 +108,26 @@ class UserService {
       throw new ForbiddenError("Account Creation Blocked");
     }
 
-    const userExistsLookedUp = await User.findOne({ email: userData.email });
+    const email = normalizeEmail(userData.email);
 
-    if (userExistsLookedUp) {
+    if (await userDB.getUserByEmail(email)) {
       throw new ConflictError("Email Already Exists");
     }
 
-    const user = new User({
-      email: userData.email,
-      password: userData.password,
+    validateEmail(email);
+    const passwordHash = await bcrypt.hash(preparePassword(userData.password), 8);
+    const dataKey = crypto.randomBytes(32);
+    const { privateKey, publicKey } = wrapDataKey(passwordHash, dataKey, env.key!);
+
+    const user = await userDB.createUser({
+      email,
+      passwordHash,
+      privateKey,
+      publicKey,
     });
-    await user.save();
 
-    if (!user) throw new NotFoundError("User Not Found");
-
-    await user.generateEncryptionKeys();
+    // Created by a concurrent request for the same address.
+    if (!user) throw new ConflictError("Email Already Exists");
 
     const { accessToken, refreshToken } = await user.generateAuthToken(uuid);
 
@@ -151,7 +152,7 @@ class UserService {
     oldRefreshToken: string,
     uuid: string | undefined
   ) => {
-    const user = await User.findById(userID);
+    const user = await userDB.getUserInfo(userID);
 
     if (!user) throw new NotAuthorizedError("User information is incorrect");
 
@@ -160,68 +161,68 @@ class UserService {
     if (!isMatch) throw new NotAuthorizedError("User information is incorrect");
 
     const now = Date.now();
-    await this.replacePassword(user, newPassword, {
-      passwordLastModified: now,
-      tokensValidAfter: now,
+    return transaction(async () => {
+      await this.replacePassword(user, newPassword, {
+        tokensValidAfter: now,
+        passwordLastModified: now,
+      });
+
+      const updated = await userDB.getUserInfo(userID);
+      if (!updated) throw new NotAuthorizedError("User information is incorrect");
+
+      const { accessToken, refreshToken } = await updated.generateAuthToken(uuid);
+
+      return { accessToken, refreshToken };
     });
-
-    const updated = await User.findById(userID);
-    if (!updated) throw new NotAuthorizedError("User information is incorrect");
-
-    const { accessToken, refreshToken } = await updated.generateAuthToken(uuid);
-
-    return { accessToken, refreshToken };
   };
 
   /**
-   * Sets a new password and rewraps the user's data key for it in one
-   * conditional write, so a failure or a concurrent change cannot leave a
-   * password whose hash does not unwrap the stored key: the write applies
-   * only if the password hash and wrapped key are still the ones read
-   * (and `extraFilter`, e.g. the reset token), else 409. The new password
-   * is trimmed, validated and hashed exactly as saving the user does, and
-   * the data key itself is unchanged. Every session is ended.
+   * Sets a new password and rewraps the user's data key for it, in the
+   * caller's transaction, so a failure or a concurrent change cannot leave
+   * a password whose hash does not unwrap the stored key. The user's row is
+   * locked first; if its password hash, wrapped key or (for a reset) reset
+   * token are no longer the ones that were checked, another change came
+   * first: 409. The new password is trimmed, validated and hashed exactly as
+   * account creation does, and the data key itself is unchanged. Every
+   * session is ended.
    */
   private replacePassword = async (
-    user: UserInterface,
+    user: User,
     newPassword: string,
-    set: Record<string, unknown>,
-    unset: Record<string, 1> = {},
-    extraFilter: Record<string, unknown> = {}
+    changes: {
+      tokensValidAfter: number;
+      passwordLastModified?: number;
+      clearResetToken?: boolean;
+    }
   ) => {
-    const oldHash = user.password;
-    const oldPrivateKey = user.privateKey;
-    const dataKey = user.getEncryptionKey();
+    const current = await userDB.getUserInfo(user._id, { forUpdate: true });
+    if (
+      !current ||
+      current.password !== user.password ||
+      current.privateKey !== user.privateKey ||
+      (changes.clearResetToken &&
+        current.passwordResetToken !== user.passwordResetToken)
+    ) {
+      throw new ConflictError("The account was changed at the same time");
+    }
+
+    const dataKey = current.getEncryptionKey();
     if (!dataKey) throw new InternalServerError("Could not read the user key");
 
-    // The schema's setter trims; its validator checks the length.
-    user.password = newPassword;
-    await user.validate(["password"]);
-    const newHash = await bcrypt.hash(user.password, 8);
+    const newHash = await bcrypt.hash(preparePassword(newPassword), 8);
 
     const { privateKey, publicKey } = wrapDataKey(newHash, dataKey, env.key!);
 
-    const result = await User.updateOne(
-      { _id: user._id, password: oldHash, privateKey: oldPrivateKey, ...extraFilter },
-      {
-        $set: {
-          ...set,
-          password: newHash,
-          privateKey,
-          publicKey,
-          tokens: [],
-          tempTokens: [],
-        },
-        ...(Object.keys(unset).length ? { $unset: unset } : {}),
-      }
-    );
-    if (result.matchedCount === 0) {
-      throw new ConflictError("The account was changed at the same time");
-    }
+    await userDB.replacePassword(user._id, {
+      passwordHash: newHash,
+      privateKey,
+      publicKey,
+      ...changes,
+    });
   };
 
   getUserDetailed = async (userID: string) => {
-    const user = await User.findById(userID);
+    const user = await userDB.getUserInfo(userID);
 
     if (!user) throw new NotFoundError("Cannot find user");
 
@@ -243,7 +244,12 @@ class UserService {
       throw new ForbiddenError("Invalid or expired link");
     }
 
-    const user = await User.findById(decoded._id);
+    let user: User | null;
+    try {
+      user = await userDB.getUserInfo(decoded._id);
+    } catch {
+      user = null;
+    }
     if (!user || !user[field]) throw new ForbiddenError("Invalid or expired link");
 
     const encryptedToken = user.encryptToken(
@@ -264,14 +270,14 @@ class UserService {
     if (!matches) throw new ForbiddenError("Email Token Verification Failed");
 
     // Single use.
+    await userDB.setEmailVerified(user._id);
     user.emailVerified = true;
     user.emailToken = undefined;
-    await user.save();
     return user;
   };
 
   resendVerifyEmail = async (userID: string) => {
-    const user = await User.findById(userID);
+    const user = await userDB.getUserInfo(userID);
 
     if (!user) throw new NotFoundError("Cannot find user");
 
@@ -307,7 +313,7 @@ class UserService {
   };
 
   private mailPasswordReset = async (email: string) => {
-    const user = await User.findOne({ email });
+    const user = await userDB.getUserByEmail(email);
 
     if (!user) return;
 
@@ -326,12 +332,11 @@ class UserService {
     if (!matches) throw new ForbiddenError("Reset Password Token Do Not Match");
 
     // The reset link is used up by the same write.
-    await this.replacePassword(
-      user,
-      newPassword,
-      { tokensValidAfter: Date.now() },
-      { passwordResetToken: 1 },
-      { passwordResetToken: user.passwordResetToken }
+    await transaction(() =>
+      this.replacePassword(user, newPassword, {
+        tokensValidAfter: Date.now(),
+        clearResetToken: true,
+      })
     );
   };
 }

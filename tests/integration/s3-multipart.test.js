@@ -28,11 +28,11 @@ beforeAll(async () => {
   const up = await uploadFile(user.cookie, { name: "big.bin", data });
   expect(up.status).toBe(200);
   id = up.body._id;
-  doc = await ctx.collections.files.findOne({ _id: new ctx.mongoose.Types.ObjectId(id) });
+  doc = await ctx.db.file(id);
 });
 
 test("the stored object is the whole encrypted blob", async () => {
-  const userKey = userDataKey(await ctx.collections.users.findOne({ email: user.email }), process.env.KEY);
+  const userKey = userDataKey(await ctx.db.user(user.email), process.env.KEY);
   const object = await s3.getObject(doc.metadata.s3ID);
   expect(object.length).toBe(encryptedSize(SIZE));
   expect(decryptBlob(object, userKey, doc.metadata.IV).equals(data)).toBe(true);

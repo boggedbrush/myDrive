@@ -5,17 +5,17 @@ import crypto from "crypto";
 import uploadFileToStorage from "./utils/getBusboyData";
 import videoChecker from "../../utils/videoChecker";
 import imageChecker from "../../utils/imageChecker";
-import File, { FileInterface } from "../../models/file-model";
-import FileDB from "../../db/mongoDB/fileDB";
-import FolderDB from "../../db/mongoDB/folderDB";
+import { FileInterface } from "../../models/file-model";
+import FileDB from "../../db/postgres/fileDB";
+import FolderDB from "../../db/postgres/folderDB";
 import env from "../../enviroment/env";
 import { FolderInterface } from "../../models/folder-model";
 import ForbiddenError from "../../utils/ForbiddenError";
 import BadRequestError from "../../utils/BadRequestError";
 import InternalServerError from "../../utils/InternalServerError";
 import { createGenericParams } from "./utils/storageHelper";
-import ThumbnailDB from "../../db/mongoDB/thumbnailDB";
-import UserDB from "../../db/mongoDB/userDB";
+import ThumbnailDB from "../../db/postgres/thumbnailDB";
+import UserDB from "../../db/postgres/userDB";
 import archiver from "archiver";
 import getFolderBusboyData from "./utils/getFolderUploadBusboyData";
 import { getStorageActions } from "./actions/helper-actions";
@@ -28,15 +28,14 @@ import getPublicFileData from "./utils/getPublicFileData";
 import createVideoThumbnail from "./utils/createVideoThumbnail";
 import createThumbnail from "./utils/createImageThumbnail";
 import { removeStoredBlob, StoredUpload } from "./utils/storeUpload";
-import { ObjectId } from "mongodb";
 import {
   filesOf,
   foldersDeepFirst,
   MultiItem,
 } from "../file-service/file-service";
 import FolderService from "../folder-service/folder-service";
-import ConflictError from "../../utils/ConflictError";
-import withUserLock from "../../utils/userLock";
+import { withUserTransaction } from "../../db/postgres/pool";
+import { isValidId } from "../../db/ids";
 
 const fileDB = new FileDB();
 const folderDB = new FolderDB();
@@ -85,37 +84,24 @@ const deleteFailureError = (failures: DeleteFailure[], total: number) => {
   );
 };
 
-/** Inserts the document of a stored upload, or removes the blob on error. */
-const insertUploadedFile = async (
+/** Inserts the row of a stored upload (in the caller's transaction). */
+const insertUploadedFile = (
   user: UserInterface,
   stored: StoredUpload,
   filename: string,
-  parent: string,
-  parentList: string
-) => {
-  try {
-    const file = new File({
-      filename,
-      uploadDate: new Date().toISOString(),
-      length: stored.length,
-      metadata: {
-        ...stored.metadata,
-        owner: user._id.toString(),
-        parent,
-        parentList,
-        hasThumbnail: false,
-        thumbnailID: "",
-        isVideo: videoChecker(filename),
-        size: stored.size,
-      },
-    });
-    await file.save();
-    return file;
-  } catch (e) {
-    await removeStoredBlob(stored.metadata);
-    throw e;
-  }
-};
+  parent: string
+) =>
+  fileDB.createFile({
+    owner: user._id,
+    parent,
+    filename,
+    length: stored.length,
+    size: stored.size,
+    IV: stored.metadata.IV,
+    isVideo: videoChecker(filename),
+    filePath: stored.metadata.filePath,
+    s3ID: stored.metadata.s3ID,
+  });
 
 /**
  * Parses a Range header against a file of `size` bytes (RFC 9110, a
@@ -152,7 +138,7 @@ class StorageService {
    * request without exactly one file, is refused and nothing is kept.
    */
   uploadFile = async (user: UserInterface, busboy: any, req: Request) => {
-    const userID = user._id.toString();
+    const userID = user._id;
     const { stored, filename, parent } = await uploadFileToStorage(
       busboy,
       user,
@@ -160,35 +146,34 @@ class StorageService {
     );
 
     // The bytes are stored by now; checking the target folder and adding
-    // the file to it happen under the user's lock, so the folder cannot go
-    // to the trash (or away) in between.
-    const file = await withUserLock(userID, async () => {
-      let parentList: string[];
-      try {
-        ({ parentList } = await folderService.getMoveTarget(userID, parent));
-      } catch (e) {
-        await removeStoredBlob(stored.metadata);
-        if (e instanceof NotFoundError) {
-          throw new NotFoundError("Parent Folder Not Found");
+    // the file to it happen in one transaction under the user's tree lock,
+    // so the folder cannot go to the trash (or away) in between. If that
+    // fails, the stored bytes are removed again.
+    let file: FileInterface;
+    try {
+      file = await withUserTransaction(userID, async () => {
+        let target: { parent: string };
+        try {
+          target = await folderService.getMoveTarget(userID, parent);
+        } catch (e) {
+          if (e instanceof NotFoundError) {
+            throw new NotFoundError("Parent Folder Not Found");
+          }
+          if (e instanceof BadRequestError) {
+            throw new BadRequestError("Cannot upload into a folder in the trash");
+          }
+          throw e;
         }
-        if (e instanceof BadRequestError) {
-          throw new BadRequestError("Cannot upload into a folder in the trash");
-        }
-        throw e;
-      }
-
-      return insertUploadedFile(
-        user,
-        stored,
-        filename,
-        parent,
-        parentList.join(",")
-      );
-    });
+        return insertUploadedFile(user, stored, filename, target.parent);
+      });
+    } catch (e) {
+      await removeStoredBlob(stored.metadata);
+      throw e;
+    }
 
     const withThumbnail = await createThumbnailFor(file, user);
 
-    const finalFile = await fileDB.getFileInfo(file._id.toString(), userID);
+    const finalFile = await fileDB.getFileInfo(file._id, userID);
 
     return finalFile || withThumbnail;
   };
@@ -199,21 +184,18 @@ class StorageService {
    * is removed again.
    */
   uploadFolder = async (user: UserInterface, busboy: any, req: Request) => {
-    const userID = user._id.toString();
+    const userID = user._id;
     const { entries, parent } = await getFolderBusboyData(busboy, user, req);
 
-    const createdFolderIDs: string[] = [];
     const insertedFiles: FileInterface[] = [];
 
-    // Creating the folders and files (and undoing that on failure) happens
-    // under the user's lock, so the target folder cannot go to the trash
-    // (or away) in between; thumbnails are made afterwards.
-    await withUserLock(userID, async () => {
-      try {
-        const { parentList } = await folderService.getMoveTarget(
-          userID,
-          parent
-        );
+    // The folders and file rows are created in one transaction under the
+    // user's tree lock, so the target folder cannot go to the trash (or
+    // away) in between, and a failure leaves no row behind; the stored
+    // bytes are then removed. Thumbnails are made afterwards.
+    try {
+      await withUserTransaction(userID, async () => {
+        const target = await folderService.getMoveTarget(userID, parent);
 
         const segmentsOf = (path: string) =>
           path.split("/").filter((segment) => segment !== "");
@@ -230,13 +212,9 @@ class StorageService {
 
         const rootFolder = await folderDB.createFolder({
           name: segmentsOf(entries[0].path)[0],
-          parent: parentList[parentList.length - 1],
+          parent: target.parent,
           owner: userID,
-          parentList: parentList,
         });
-        createdFolderIDs.push(rootFolder._id.toString());
-
-        const rootParentList = [...parentList, rootFolder._id.toString()];
 
         // Sub-folders by their path below the root folder ("sub/deeper").
         const folders = new Map<string, FolderInterface>();
@@ -248,14 +226,9 @@ class StorageService {
           const parentFolder = await folderFor(path.slice(0, -1));
           const folder = await folderDB.createFolder({
             name: path[path.length - 1],
-            parent: parentFolder._id.toString(),
+            parent: parentFolder._id,
             owner: userID,
-            parentList: [
-              ...parentFolder.parentList.map(String),
-              parentFolder._id.toString(),
-            ],
           });
-          createdFolderIDs.push(folder._id.toString());
           folders.set(key, folder);
           return folder;
         };
@@ -263,44 +236,25 @@ class StorageService {
         for (const entry of entries) {
           const segments = segmentsOf(entry.path);
           const folder = await folderFor(segments.slice(1, -1));
-          const folderID = folder._id.toString();
-          const folderParentList =
-            folder === rootFolder
-              ? rootParentList
-              : [...folder.parentList.map(String), folderID];
-          const file = await insertUploadedFile(
-            user,
-            entry.stored,
-            segments[segments.length - 1],
-            folderID,
-            folderParentList.join(",")
+          insertedFiles.push(
+            await insertUploadedFile(
+              user,
+              entry.stored,
+              segments[segments.length - 1],
+              folder._id
+            )
           );
-          insertedFiles.push(file);
         }
-      } catch (e) {
-        const insertedIDs = new Set(
-          insertedFiles.map((f) => f._id.toString())
+      });
+    } catch (e) {
+      insertedFiles.length = 0;
+      for (const entry of entries) {
+        await removeStoredBlob(entry.stored.metadata).catch((error) =>
+          console.log("Folder upload cleanup failed", error)
         );
-        for (const file of insertedFiles) {
-          const current = await fileDB.getFileInfo(file._id.toString(), userID);
-          await this.removeFileBlobsAndRow(userID, current || file).catch(
-            (error) => console.log("Folder upload cleanup failed", error)
-          );
-        }
-        for (const entry of entries) {
-          const stored = entry.stored.metadata;
-          const inserted = insertedFiles.some(
-            (f) =>
-              insertedIDs.has(f._id.toString()) &&
-              (f.metadata.filePath || f.metadata.s3ID) ===
-                (stored.filePath || stored.s3ID)
-          );
-          if (!inserted) await removeStoredBlob(stored);
-        }
-        await folderDB.deleteFoldersByIDs(createdFolderIDs, userID);
-        throw e;
       }
-    });
+      throw e;
+    }
 
     for (const file of insertedFiles) {
       await createThumbnailFor(file, user);
@@ -342,7 +296,7 @@ class StorageService {
     const folderNames = new Map<string, string | null>();
     const folderName = async (folderID: string) => {
       if (!folderNames.has(folderID)) {
-        const folder = ObjectId.isValid(folderID)
+        const folder = isValidId(folderID)
           ? await folderDB.getFolderInfo(folderID, userID)
           : null;
         folderNames.set(folderID, folder ? folder.name : null);
@@ -600,33 +554,33 @@ class StorageService {
   /*
    * Permanent deletion.
    *
-   * Every permanent delete (empty trash, delete of a file or folder,
-   * remove-multi) works in three steps:
+   * Blobs (files, thumbnails) live outside the database, so removing them
+   * cannot be part of a transaction. Every permanent delete (empty trash,
+   * delete of a file or folder, remove-multi) therefore works in three
+   * steps:
    *
-   * 1. Under the user's lock, decide what goes and CLAIM it: a conditional
-   *    update marks each row with a claim id, but only if the row is still
-   *    in the trash state it was decided on (in the trash, or not, for a
-   *    delete of an item that is not in the trash). A restore that came
-   *    first wins and its item is not claimed; a claimed item can no
-   *    longer be restored (restore answers 409), also from another server
-   *    process, because the restore updates require no claim.
-   * 2. Without the lock (this can take long on S3), for each claimed file:
-   *    remove its thumbnail and blob, then its row, and the row only while
-   *    it still carries this claim. "Row removed only after its blobs are
-   *    gone" holds, so a failure never leaves a row without data; a file
-   *    that fails keeps its row and loses the claim (it stays in the trash
-   *    and can be deleted again).
-   * 3. Under the lock, remove the claimed folders, except those that still
-   *    hold something that stays (a file that failed, an item not in the
-   *    trash, ...): those stay with their ancestors so that what they hold
-   *    stays reachable. Items trashed separately are listed at the top of
-   *    the trash on their own and keep nothing.
+   * 1. In a transaction under the user's tree lock, decide what goes and
+   *    CLAIM it: each row is marked with a claim id (deleting). A claimed
+   *    item can no longer be restored (restore answers 409, in any server
+   *    process: restores take the same lock and require no claim), and a
+   *    restore that came first wins, because the decision reads the state
+   *    it left.
+   * 2. Without a transaction (this can take long on S3), for each claimed
+   *    file: remove its thumbnail and blob, then its row, and the row only
+   *    while it still carries this claim. "Row removed only after its blobs
+   *    are gone" holds, so a failure never leaves a row without data; a
+   *    file that fails keeps its row and loses the claim (it stays in the
+   *    trash and can be deleted again).
+   * 3. In a transaction under the lock, remove the claimed folders, except
+   *    those that still hold something that stays (a file that failed, an
+   *    item not in the trash, ...): those stay with their ancestors so that
+   *    what they hold stays reachable. Items trashed separately are listed
+   *    at the top of the trash on their own and keep nothing (a folder
+   *    removed above one leaves it at the root).
    *
    * A server that stops between the steps leaves claims behind: those
-   * items stay in the trash, cannot be restored, and are deleted by the
-   * next empty trash or delete. The lock covers one server process; with
-   * several, an item added to a claimed folder by another process after
-   * step 3 checked that folder (a few milliseconds) would lose its folder.
+   * items stay in the trash, cannot be restored, and are claimed again and
+   * deleted by the next empty trash or delete.
    */
 
   /**
@@ -636,7 +590,7 @@ class StorageService {
   private removeFileBlobs = async (userID: string, file: FileInterface) => {
     const thumbnailID = file.metadata.thumbnailID;
 
-    if (thumbnailID && ObjectId.isValid(thumbnailID)) {
+    if (thumbnailID && isValidId(thumbnailID)) {
       const thumbnail = await thumbnailDB.getThumbnailInfo(userID, thumbnailID);
 
       if (thumbnail) {
@@ -656,29 +610,19 @@ class StorageService {
   };
 
   /**
-   * Deletes a file nobody else can reach yet (cleanup of a failed folder
-   * upload): blobs first, then the row.
-   */
-  private removeFileBlobsAndRow = async (userID: string, file: FileInterface) => {
-    await this.removeFileBlobs(userID, file);
-    await fileDB.deleteFile(file._id.toString(), userID);
-  };
-
-  /**
-   * Claims files (step 1), each on the trash state it was read in. Returns
-   * the ids of every file claimed with claimID so far.
+   * Claims files (step 1). Returns the ids of every file claimed with
+   * claimID so far.
    */
   private claimFiles = async (
     userID: string,
     files: FileInterface[],
     claimID: string
   ) => {
-    const ids = (trashed: boolean) =>
-      files
-        .filter((f) => !!f.metadata.trashed === trashed)
-        .map((f) => f._id.toString());
-    await fileDB.claimForDeletion(userID, ids(true), claimID, true);
-    await fileDB.claimForDeletion(userID, ids(false), claimID, false);
+    await fileDB.claimForDeletion(
+      userID,
+      files.map((f) => f._id),
+      claimID
+    );
     return new Set(await fileDB.getClaimedIDs(userID, claimID));
   };
 
@@ -688,11 +632,11 @@ class StorageService {
     folders: FolderInterface[],
     claimID: string
   ) => {
-    const ids = (trashed: boolean) =>
-      folders.filter((f) => !!f.trashed === trashed).map((f) => f._id.toString());
-    await folderDB.claimForDeletion(userID, ids(true), claimID, true);
-    await folderDB.claimForDeletion(userID, ids(false), claimID, false);
-    return new Set(await folderDB.getClaimedIDs(userID, claimID));
+    await folderDB.claimForDeletion(
+      userID,
+      folders.map((f) => f._id),
+      claimID
+    );
   };
 
   /**
@@ -712,12 +656,12 @@ class StorageService {
     folder: FolderInterface,
     claimID: string
   ) => {
-    const folderID = folder._id.toString();
+    const folderID = folder._id;
     const descendants = await folderDB.getDescendantFolders(userID, folderID);
     const files = await fileDB.getDescendantFiles(userID, [folderID]);
 
     const kept = new Set(
-      descendants.filter(isSeparateTrashItem).map((f) => f._id.toString())
+      descendants.filter(isSeparateTrashItem).map((f) => f._id)
     );
     const underKept = (parentList: string[]) =>
       parentList.some((id) => kept.has(String(id)));
@@ -726,7 +670,7 @@ class StorageService {
     const legacy = new Set(
       [folder, ...descendants]
         .filter(isLegacyTrashed)
-        .map((f) => f._id.toString())
+        .map((f) => f._id)
     );
     const goesWithFolder = (trashed: boolean, ancestors: string[]) =>
       !folder.trashed ||
@@ -736,9 +680,9 @@ class StorageService {
     const folders = descendants.filter((f) => {
       const ancestors = f.parentList.map(String);
       return (
-        !kept.has(f._id.toString()) &&
+        !kept.has(f._id) &&
         !underKept(ancestors) &&
-        goesWithFolder(!!f.trashed, [...ancestors, f._id.toString()])
+        goesWithFolder(!!f.trashed, [...ancestors, f._id])
       );
     });
     const filesToDelete = files.filter((f) => {
@@ -750,13 +694,7 @@ class StorageService {
       );
     });
 
-    // The folder itself first: if it changed state since it was read (in
-    // another server process), nothing below it is claimed either.
-    const claimedRoot = await this.claimFolders(userID, [folder], claimID);
-    if (!claimedRoot.has(folderID)) {
-      throw new ConflictError("The folder was changed while being deleted");
-    }
-    await this.claimFolders(userID, folders, claimID);
+    await this.claimFolders(userID, [folder, ...folders], claimID);
     const claimedFiles = await this.claimFiles(userID, filesToDelete, claimID);
     return claimedFiles.size;
   };
@@ -765,7 +703,7 @@ class StorageService {
   private deleteClaimedFiles = async (userID: string, claimID: string) => {
     const failures: DeleteFailure[] = [];
     for (const file of await fileDB.getClaimed(userID, claimID)) {
-      const fileID = file._id.toString();
+      const fileID = file._id;
       try {
         await this.removeFileBlobs(userID, file);
         await fileDB.deleteClaimedFile(fileID, userID, claimID);
@@ -806,7 +744,7 @@ class StorageService {
         userID,
         chunk
       )) {
-        if (claimedIDs.has(folder._id.toString())) continue;
+        if (claimedIDs.has(folder._id)) continue;
         if (!isSeparateTrashItem(folder)) keepPathOf(folder.parentList);
       }
     }
@@ -821,8 +759,9 @@ class StorageService {
   };
 
   /**
-   * Steps 2 and 3 for a claim made by `claim` under the lock. Claims left
-   * over by an unexpected error are released.
+   * Steps 2 and 3 for a claim made by `claim` (step 1, run in a transaction
+   * under the user's tree lock). Claims left over by an unexpected error
+   * are released.
    */
   private deleteWithClaim = async <T>(
     userID: string,
@@ -830,9 +769,9 @@ class StorageService {
   ) => {
     const claimID = crypto.randomUUID();
     try {
-      const claimed = await withUserLock(userID, () => claim(claimID));
+      const claimed = await withUserTransaction(userID, () => claim(claimID));
       const failures = await this.deleteClaimedFiles(userID, claimID);
-      const deletedFolders = await withUserLock(userID, () =>
+      const deletedFolders = await withUserTransaction(userID, () =>
         this.deleteClaimedFolders(userID, claimID)
       );
       return { claimed, failures, deletedFolders };
@@ -854,10 +793,7 @@ class StorageService {
         if (file) files.push(file);
         else notFound++;
       }
-      const claimed = await this.claimFiles(userID, files, claimID);
-      if (files.some((file) => !claimed.has(file._id.toString()))) {
-        throw new ConflictError("An item was changed while being deleted");
-      }
+      await this.claimFiles(userID, files, claimID);
       for (const item of await foldersDeepFirst(userID, items)) {
         const folder = await folderDB.getFolderInfo(item.id, userID);
         if (!folder) {
@@ -882,10 +818,7 @@ class StorageService {
 
       if (!file) throw new NotFoundError("Delete File Not Found Error");
 
-      const claimed = await this.claimFiles(userID, [file], claimID);
-      if (!claimed.has(fileID)) {
-        throw new ConflictError("The file was changed while being deleted");
-      }
+      await this.claimFiles(userID, [file], claimID);
     }).then(({ failures }) => {
       if (failures.length) throw failures[0].error;
     });
@@ -933,7 +866,7 @@ class StorageService {
         const trashedFolders = await folderDB.getTrashedFolders(userID);
         const trashedFiles = await fileDB.getTrashedFiles(userID);
         const trashedFolderIDs = new Set(
-          trashedFolders.map((f) => f._id.toString())
+          trashedFolders.map((f) => f._id)
         );
 
         const withIDs = [
@@ -942,7 +875,7 @@ class StorageService {
         ].filter((id): id is string => !!id && !trashedFolderIDs.has(id));
         const existingWith = new Set(
           (await folderDB.getFoldersByIDs(userID, [...new Set(withIDs)])).map(
-            (f) => f._id.toString()
+            (f) => f._id
           )
         );
         const inTrash = (trashedWith?: string) =>
@@ -957,7 +890,7 @@ class StorageService {
         // trashed (see claimFolderTree).
         const legacyRoots = folders
           .filter((f) => !f.trashedAt)
-          .map((f) => f._id.toString());
+          .map((f) => f._id);
         const CHUNK = 200;
         for (let i = 0; i < legacyRoots.length; i += CHUNK) {
           const chunk = legacyRoots.slice(i, i + CHUNK);
